@@ -39,6 +39,19 @@ async function readRevisionMeta(bucket, id) {
   return JSON.parse(await object.text());
 }
 
+test('private upload returns a view URL that opens the uploaded bundle without authentication', { timeout: 60_000 }, async (t) => {
+  const { call, upload } = fixture(t);
+
+  const response = await upload({ private: true, entrypoint: 'index.html', files: bundleFiles });
+  assert.equal(response.status, 201);
+  const body = await response.json();
+  assert.match(body.viewUrl, /^https:\/\/pages\.example\.test\/v\/[^/]+\/$/);
+
+  const view = await call(new URL(body.viewUrl).pathname);
+  assert.equal(view.status, 200);
+  assert.equal(await view.text(), '<html><body>Document body</body></html>');
+});
+
 test('re-upload inherits the previous revision privacy when private is omitted', { timeout: 60_000 }, async (t) => {
   const { bucket, call, upload } = fixture(t);
 
@@ -77,6 +90,7 @@ test('a new document uploaded without private stays public', { timeout: 60_000 }
   assert.equal(response.status, 201);
   const body = await response.json();
   assert.equal(body.private, false);
+  assert.equal('viewUrl' in body, false);
 
   const visible = await call('/d/fresh-doc/');
   assert.equal(visible.status, 200);

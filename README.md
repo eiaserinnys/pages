@@ -349,6 +349,8 @@ The upload endpoint accepts a JSON body only; it does not accept `multipart/form
 }
 ```
 
+When the resolved visibility is private, the response also includes `viewUrl`: a signed `/v/:token/` link bound to the uploaded revision. It opens the page and its relative assets without a session cookie for seven days. Anyone with the link can use it until it expires. Public upload responses do not include `viewUrl`.
+
 If `doc` is present, the same response adds the document fields:
 
 ```json

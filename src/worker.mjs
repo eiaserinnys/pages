@@ -4,6 +4,7 @@ import { createVtuberLiveSession } from './vtuberLive.mjs';
 import { hmacBase64Url, base64Decode, base64Encode, base64UrlDecode, base64UrlEncode, safeEqual, textDecode, textEncode } from './signedTokens.mjs';
 import {
   authorizeOAuthClient,
+  createViewToken,
   exchangeOAuthToken,
   oauthDiscovery,
   registerOAuthClient,
@@ -404,7 +405,10 @@ async function uploadPage(request, env, ctx) {
 
   if (documentRecord?.slug) notifyChange(env, ctx, "document_updated", documentRecord.slug);
   else notifyChange(env, ctx, "page_updated", id);
-  return json(buildUploadResponse({ id, baseUrl: env.BASE_URL, documentRecord, review, isPrivate }), 201);
+  const viewUrl = isPrivate
+    ? `${String(env.BASE_URL || "").replace(/\/+$/, "")}/v/${await createViewToken(id, env)}/`
+    : null;
+  return json(buildUploadResponse({ id, baseUrl: env.BASE_URL, documentRecord, review, isPrivate, viewUrl }), 201);
 }
 
 function validateUploadOptions({ reviewable, webhookUrl, webhookSecret, doc, owner }) {
@@ -490,8 +494,9 @@ function buildPageMeta({ id, title, createdAt, isPrivate, documentRecord, review
   return meta;
 }
 
-function buildUploadResponse({ id, baseUrl, documentRecord, review, isPrivate }) {
+function buildUploadResponse({ id, baseUrl, documentRecord, review, isPrivate, viewUrl }) {
   const response = { id, url: `${baseUrl}/p/${id}`, private: isPrivate };
+  if (viewUrl) response.viewUrl = viewUrl;
   if (documentRecord?.slug) {
     response.docId = documentRecord.docId;
     response.revId = id;
