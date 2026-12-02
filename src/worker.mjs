@@ -313,7 +313,7 @@ async function uploadPage(request, env, ctx) {
   }
 
   const id = newPageId();
-  const title = titleValue(body.title);
+  const title = nonEmptyString(body.title);
   const owner = ownerValue(body.owner);
   const createdAt = new Date().toISOString();
   const wantsReviewable = body.reviewable === true;
@@ -387,7 +387,7 @@ async function uploadPage(request, env, ctx) {
 
   const meta = buildPageMeta({
     id,
-    title,
+    title: titleValue(title),
     createdAt,
     isPrivate,
     documentRecord,
@@ -495,7 +495,7 @@ function buildPageMeta({ id, title, createdAt, isPrivate, documentRecord, review
 }
 
 function buildUploadResponse({ id, baseUrl, documentRecord, review, isPrivate, viewUrl }) {
-  const response = { id, url: `${baseUrl}/p/${id}`, private: isPrivate };
+  const response = { id, url: `${baseUrl}/p/${id}`, title: documentRecord.title, private: isPrivate };
   if (viewUrl) response.viewUrl = viewUrl;
   if (documentRecord?.slug) {
     response.docId = documentRecord.docId;
@@ -933,7 +933,7 @@ async function appendRevision(env, input) {
     UPDATE documents
     SET title = ?, owner = ?, latest_revision = ?, updated_at = ?
     WHERE doc_id = ?
-  `).bind(titleValue(input.title), ownerValue(input.owner), input.revId, now, doc.docId).run();
+  `).bind(input.title || doc.title, ownerValue(input.owner), input.revId, now, doc.docId).run();
   return getDocument(env, slug);
 }
 

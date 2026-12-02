@@ -45,11 +45,51 @@ test('private upload returns a view URL that opens the uploaded bundle without a
   const response = await upload({ private: true, entrypoint: 'index.html', files: bundleFiles });
   assert.equal(response.status, 201);
   const body = await response.json();
+  assert.equal(body.title, '(제목 없음)');
   assert.match(body.viewUrl, /^https:\/\/pages\.example\.test\/v\/[^/]+\/$/);
 
   const view = await call(new URL(body.viewUrl).pathname);
   assert.equal(view.status, 200);
   assert.equal(await view.text(), '<html><body>Document body</body></html>');
+});
+
+test('re-upload preserves an omitted or blank title and accepts a new title', { timeout: 60_000 }, async (t) => {
+  const { call, upload } = fixture(t);
+  const doc = 'titled-doc';
+  const documentTitle = async () => {
+    const response = await call(`/api/documents/${doc}`);
+    assert.equal(response.status, 200);
+    return (await response.json()).title;
+  };
+
+  const first = await upload({ doc, title: '첫 제목', entrypoint: 'index.html', files: bundleFiles });
+  assert.equal(first.status, 201);
+
+  const inherited = await upload({ doc, entrypoint: 'index.html', files: bundleFiles });
+  assert.equal(inherited.status, 201);
+  assert.equal(await documentTitle(), '첫 제목');
+  assert.equal((await inherited.json()).title, '첫 제목');
+
+  const blank = await upload({ doc, title: '   ', entrypoint: 'index.html', files: bundleFiles });
+  assert.equal(blank.status, 201);
+  assert.equal((await blank.json()).title, '첫 제목');
+  assert.equal(await documentTitle(), '첫 제목');
+
+  const renamed = await upload({ doc, title: '새 제목', entrypoint: 'index.html', files: bundleFiles });
+  assert.equal(renamed.status, 201);
+  assert.equal((await renamed.json()).title, '새 제목');
+  assert.equal(await documentTitle(), '새 제목');
+});
+
+test('a new document uploaded without a title uses the default title', { timeout: 60_000 }, async (t) => {
+  const { call, upload } = fixture(t);
+  const response = await upload({ doc: 'untitled-doc', entrypoint: 'index.html', files: bundleFiles });
+  assert.equal(response.status, 201);
+  assert.equal((await response.json()).title, '(제목 없음)');
+
+  const document = await call('/api/documents/untitled-doc');
+  assert.equal(document.status, 200);
+  assert.equal((await document.json()).title, '(제목 없음)');
 });
 
 test('re-upload inherits the previous revision privacy when private is omitted', { timeout: 60_000 }, async (t) => {
