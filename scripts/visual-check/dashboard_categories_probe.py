@@ -194,6 +194,7 @@ def scenario(probe):
         card = page.locator('[data-standalone-category]').bounding_box()
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         assert box['width'] <= 320 and box['x'] + box['width'] <= card['x'] + card['width'] + 1
+        assert page.locator('[data-standalone-category] [data-category-retry]').is_hidden()
         assert field.evaluate("e => getComputedStyle(e).fontSize") == page.locator('[data-standalone-category] dt').first.evaluate("e => getComputedStyle(e).fontSize")
         assert field.evaluate("e => {const a=document.querySelector('[data-standalone-category] label').getBoundingClientRect(), b=e.getBoundingClientRect();return Math.abs((a.top+a.bottom-b.top-b.bottom)/2) <= 2}")
 
@@ -203,6 +204,18 @@ def scenario(probe):
         field = page.locator('[data-detail-category]')
         field.wait_for(timeout=3000)
         assert field.is_disabled() and field.locator('option:checked').inner_text() == '엠버 앤 블레이드'
+
+    def standalone_failure_view(page, ctx):
+        set_category_failure(page)
+        page.goto(url + '/dashboard/documents/sample-document-2')
+        field = page.locator('[data-detail-category]')
+        field.wait_for()
+        retry = page.locator('[data-standalone-category] [data-category-retry]')
+        retry.wait_for()
+        select_box, retry_box = field.bounding_box(), retry.bounding_box()
+        assert abs(retry_box['x'] - select_box['x']) <= 1, f"가로 시작점: {select_box}, {retry_box}"
+        assert abs(retry_box['y'] - (select_box['y'] + select_box['height']) - 4) <= 1, f"세로 간격: {select_box}, {retry_box}"
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
     def standalone_failure(page, ctx):
         set_category_failure(page)
@@ -256,13 +269,39 @@ def scenario(probe):
         page.get_by_role('button', name='삭제', exact=True).click()
         page.wait_for_function("document.activeElement.getAttribute('aria-label') === 'LoL 전적 분석 삭제'")
 
+    def delay_detail(page):
+        page.add_init_script("""const o=window.fetch; window.fetch=(...a)=>String(a[0]).startsWith('/api/dashboard/documents/') ? new Promise(resolve => window.releaseDetail=()=>o(...a).then(resolve)) : o(...a);""")
+
+    def wide_loading(page, ctx):
+        delay_detail(page)
+        open_page(page, ctx)
+        page.locator('[data-select-item]').nth(1).click()
+        assert page.locator('[data-detail-content] [data-close-detail]').count() == 0
+        assert page.locator('[data-detail-content] .detail-placeholder').is_visible()
+
+    def drawer_loading(page, ctx):
+        delay_detail(page)
+        open_page(page, ctx)
+        page.locator('[data-select-item]').nth(1).focus()
+        page.keyboard.press('Enter')
+        close = page.locator('[data-detail-content] [data-close-detail]')
+        assert close.evaluate('(e) => e === document.activeElement')
+        assert page.locator('[data-detail-content] .detail-header').count() == 1
+
     def drawer_focus(page, ctx):
+        delay_detail(page)
         open_page(page, ctx)
         row = page.locator('[data-select-item]').nth(1)
         row.focus()
         page.keyboard.press('Enter')
+        close = page.locator('[data-detail-content] [data-close-detail]')
+        assert close.evaluate('(e) => e === document.activeElement')
+        before = close.bounding_box()
+        page.evaluate('window.releaseDetail()')
         page.locator('[data-detail-category]').wait_for()
-        assert page.locator('[data-close-detail]').evaluate('(e) => e === document.activeElement')
+        after = close.bounding_box()
+        assert abs(before['x'] - after['x']) <= 1 and abs(before['y'] - after['y']) <= 1, f"닫기 위치: {before}, {after}"
+        assert close.evaluate('(e) => e === document.activeElement')
         page.keyboard.press('Escape')
         assert row.evaluate('(e) => e === document.activeElement')
 
@@ -317,8 +356,8 @@ def scenario(probe):
         ('op16-narrow', narrow, [360]), ('op17-error', save_failure, [1440]), ('op18-resize', resize, [1440]),
         ('manage-actions', edit_management, [1440]), ('move-document', move_document, [1440]),
         ('pending-detail', pending_detail, [1440]), ('failed-detail-view', failed_detail_view, [1440]), ('failed-detail-retry', failed_detail, [1440]), ('standalone', standalone, [1440, 820, 360]),
-        ('standalone-pending', standalone_pending, [360]), ('standalone-failure', standalone_failure, [360]), ('error-input', error_input, [1440, 360]),
-        ('dialog-focus', dialog_focus, [1440]), ('drawer-focus', drawer_focus, [820, 360]),
+        ('standalone-pending', standalone_pending, [360]), ('standalone-failure', standalone_failure, [360]), ('standalone-failure-view', standalone_failure_view, [1440, 820, 360]), ('error-input', error_input, [1440, 360]),
+        ('dialog-focus', dialog_focus, [1440]), ('drawer-focus', drawer_focus, [820, 360]), ('drawer-loading', drawer_loading, [820, 360]), ('wide-loading', wide_loading, [1440]),
         ('wide-focus', wide_focus, [1440]), ('picker-height', picker_height, [360]),
         ('detail-alignment', detail_alignment, [1440, 820, 360]),
     ]:

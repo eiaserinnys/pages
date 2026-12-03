@@ -349,7 +349,7 @@ const DASHBOARD_CLIENT_SCRIPT = `
       elements.detail.setAttribute('aria-hidden', 'false');
       elements.detailContent.innerHTML = '<div class="detail-placeholder">상세 정보를 불러오는 중…</div>';
       renderActiveList();
-      if (window.innerWidth <= 900) elements.detailContent.innerHTML = '<div class="detail-placeholder"><button class="icon-button" type="button" data-close-detail aria-label="상세 패널 닫기">×</button>상세 정보를 불러오는 중…</div>';
+      if (window.innerWidth <= 900) elements.detailContent.innerHTML = '<div class="detail-content"><header class="detail-header"><div></div><button class="icon-button" type="button" data-close-detail aria-label="상세 패널 닫기">×</button></header><div class="detail-placeholder">상세 정보를 불러오는 중…</div></div>';
       if (window.innerWidth <= 900) elements.detailContent.querySelector('[data-close-detail]').focus();
       else if (fromRow) focusSelectedRow(kind, id);
       try {

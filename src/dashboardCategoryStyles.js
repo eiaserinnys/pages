@@ -196,6 +196,7 @@ const DASHBOARD_CATEGORY_STYLES = `
 .meta[data-standalone-category] { grid-template-columns: minmax(0, 110px) minmax(0, 1fr); align-items: baseline; }
 .meta[data-standalone-category] dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .meta[data-standalone-category] .category-select { max-width: 320px; font-size: inherit; }
+.meta[data-standalone-category] .category-retry { display: flex; width: max-content; margin-top: 4px; }
 .field-row .category-error { padding: 4px 0; }
 
 `;
