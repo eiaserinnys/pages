@@ -26,6 +26,16 @@ const DASHBOARD_CLIENT_SCRIPT = `
       detail: document.querySelector('[data-detail-panel]'),
       detailContent: document.querySelector('[data-detail-content]'),
     };
+    const categories = createCategoryController({
+      onFilter() { elements.viewport.scrollTop = 0; resetCollection('documents', state.query); },
+      onChanged() { resetCollection('documents', state.query); },
+      onDeleted() { resetCollection('documents', state.query); if (state.selected && state.selected.kind === 'documents') showDetail('documents', state.selected.id); },
+    });
+    function updateDrawer() {
+      const covered = !!state.selected && window.innerWidth <= 900;
+      [document.querySelector('.dashboard-controls'), document.querySelector('.list-panel'), document.querySelector('[data-category-panel]')].forEach(function (element) { if (element) element.inert = covered; });
+    }
+    window.addEventListener('resize', updateDrawer);
     let searchTimer = null;
 
     elements.tabs.forEach(function (tab) {
@@ -68,6 +78,9 @@ const DASHBOARD_CLIENT_SCRIPT = `
     function switchTab(kind) {
       if (!state.collections[kind] || kind === state.activeKind) return;
       state.activeKind = kind;
+      elements.workspace.classList.toggle('has-categories', kind === 'documents');
+      document.querySelector('[data-category-panel]').hidden = kind !== 'documents';
+      document.querySelector('[data-category-picker]').hidden = kind !== 'documents';
       closeDetail();
       updateChrome();
       const collection = activeCollection();
@@ -202,7 +215,7 @@ const DASHBOARD_CLIENT_SCRIPT = `
 
     async function fetchCollection(collection, cursor, query) {
       const url = collection.endpoint + '?cursor=' + encodeURIComponent(cursor) +
-        '&limit=' + encodeURIComponent(collection.limit) + '&q=' + encodeURIComponent(query);
+        '&limit=' + encodeURIComponent(collection.limit) + '&q=' + encodeURIComponent(query) + (collection === state.collections.documents && categories.selected ? '&category=' + encodeURIComponent(categories.selected) : '');
       return fetchJson(url);
     }
 
@@ -242,7 +255,7 @@ const DASHBOARD_CLIENT_SCRIPT = `
       return '<article class="list-item' + selected + '" data-kind="documents" data-item-id="' + escapeAttr(id) + '">' +
         '<button class="item-select" type="button" data-select-item data-kind="documents" data-item-id="' + escapeAttr(id) + '">' +
           '<span class="item-title">' + escapeHtml(item.title || id) + '</span>' +
-          '<span class="item-subtitle">' + escapeHtml(id + ' · ' + latest + ' · ' + formatDate(item.updatedAt)) + '</span>' +
+          '<span class="item-subtitle">' + (!categories.selected ? '<span class="item-category">' + escapeHtml(item.category ? item.category.name : '미분류') + '</span> · ' : '') + escapeHtml(id + ' · ' + latest + ' · ' + formatDate(item.updatedAt)) + '</span>' +
         '</button>' +
         '<div class="item-actions">' +
           '<span class="status-pill' + statusClass + '">' + (item.private ? '비공개' : '공개') + '</span>' +
@@ -330,6 +343,7 @@ const DASHBOARD_CLIENT_SCRIPT = `
 
     async function showDetail(kind, id) {
       state.selected = { kind: kind, id: id };
+      updateDrawer();
       state.detailRequest += 1;
       const requestId = state.detailRequest;
       elements.workspace.classList.add('detail-open');
@@ -351,6 +365,7 @@ const DASHBOARD_CLIENT_SCRIPT = `
 
     function closeDetail() {
       state.selected = null;
+      updateDrawer();
       state.detailRequest += 1;
       elements.workspace.classList.remove('detail-open');
       elements.detail.classList.remove('open');
@@ -380,6 +395,7 @@ const DASHBOARD_CLIENT_SCRIPT = `
         '</div>' +
         renderUnfurl(detail.unfurl || { title: detail.title, url: detail.url }) +
         '<dl class="detail-meta">' +
+          (!isPage ? categories.categoryField(detail) : '') +
           metaRow(isPage ? 'ID' : 'Slug', id) +
           (!isPage ? metaRow('Owner', detail.owner || '-') : '') +
           metaRow('생성일', formatDate(detail.createdAt)) +
@@ -415,7 +431,7 @@ const DASHBOARD_CLIENT_SCRIPT = `
         tab.setAttribute('aria-selected', selected ? 'true' : 'false');
         tab.tabIndex = selected ? 0 : -1;
         const count = tab.querySelector('[data-tab-count]');
-        if (count) count.textContent = state.collections[tab.dataset.tab].total.toLocaleString('ko-KR');
+        if (count) count.textContent = (tab.dataset.tab === 'documents' && categories.selected && !state.query ? categories.totalCount : state.collections[tab.dataset.tab].total).toLocaleString('ko-KR');
       });
       elements.search.placeholder = state.activeKind === 'documents' ? '문서 제목 또는 slug 검색' : '단발 게시 제목 검색';
     }

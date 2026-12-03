@@ -7,7 +7,7 @@ function createDatabase() {
 }
 
 function seedDatabase(database) {
-  const insertDocument = database.prepare('INSERT INTO documents VALUES (?, ?, ?, ?, ?, ?, ?)');
+  const insertDocument = database.prepare('INSERT INTO documents (doc_id, slug, title, owner, latest_revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
   insertDocument.run('doc-alpha', 'alpha-doc', 'Alpha Report', 'writer', 'aaa111aaa111', '2026-07-20T01:00:00Z', '2026-07-20T05:00:00Z');
   insertDocument.run('doc-percent', 'percent-doc', '100% Notes', 'writer', 'fff666fff666', '2026-07-20T01:00:00Z', '2026-07-20T04:00:00Z');
   insertDocument.run('doc-beta', 'beta-doc', 'Beta Report', 'writer', 'bbb222bbb222', '2026-07-20T01:00:00Z', '2026-07-20T03:00:00Z');

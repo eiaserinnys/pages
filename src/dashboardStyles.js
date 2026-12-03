@@ -1,5 +1,7 @@
 'use strict';
 
+const { DASHBOARD_CATEGORY_STYLES } = require('./dashboardCategoryStyles');
+
 const DASHBOARD_STYLES = `
   :root {
     color-scheme: light;
@@ -396,6 +398,7 @@ const DASHBOARD_STYLES = `
     .page-shell { width: min(100vw - 20px, 1180px); padding-top: 24px; }
     .topbar, .section-heading { align-items: stretch; flex-direction: column; }
   }
+${DASHBOARD_CATEGORY_STYLES}
 `;
 
 module.exports = {

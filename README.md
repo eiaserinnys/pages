@@ -617,3 +617,9 @@ The same Worker code runs on plain Node 22 without Cloudflare. `src/node/` is a 
 ## Migration helpers
 
 The one-time migration helpers live in `scripts/` (`npm run worker:migrate:data`, `npm run worker:set-secrets`). `worker:migrate:data` needs the old store folder as `--source-dir` (or `PAGES_SOURCE_DIR`) and, unless `--skip-d1` is given, the D1 id as `--database-id` (or `PAGES_D1_DATABASE_ID`).
+
+### 카테고리 API
+
+로그인 세션 또는 `PAGES_API_TOKEN` Bearer 토큰으로 `GET/POST /api/categories`, `PATCH/DELETE /api/categories/:id`, `PUT /api/documents/:slug/category`를 사용할 수 있습니다. 문서 목록은 `category=<id>` 또는 `category=uncategorized`로 필터링합니다. `POST /api/pages`에 `doc`과 `category` 이름을 함께 보내면 발행 시 분류하며, `category`를 생략한 재발행은 기존 분류를 유지합니다.
+
+TSV의 `slug`와 `category` 열로 일괄 배정하려면 `PAGES_API_TOKEN`을 설정한 뒤 `node scripts/assign-categories.mjs --tsv <경로> --base-url <주소> [--order "이름,이름"]`을 실행합니다.

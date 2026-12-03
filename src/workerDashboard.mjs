@@ -12,21 +12,24 @@ export const DASHBOARD_HTML_PREVIEW_BYTES = 256 * 1024;
 
 export function dashboardQuery(request) {
   const url = new URL(request.url);
-  return normalizeQuery({
+  const query = normalizeQuery({
     cursor: url.searchParams.get('cursor'),
     limit: url.searchParams.get('limit'),
     q: url.searchParams.get('q'),
   });
+  if (url.searchParams.has('category')) query.category = url.searchParams.get('category');
+  return query;
 }
 
 export async function listDashboardDocuments(env, input = {}) {
   const query = normalizeQuery(input);
   const search = searchSql(['d.title', 'd.slug'], query.q);
+  const category = input.category === 'uncategorized' ? { clause: ' AND d.category_id IS NULL', values: [] } : input.category ? { clause: ' AND d.category_id = ?', values: [input.category] } : { clause: '', values: [] };
   const totalRow = await env.PAGES_DB.prepare(`
     SELECT COUNT(*) AS count
     FROM documents d
-    WHERE d.slug IS NOT NULL${search.clause}
-  `).bind(...search.values).first();
+    WHERE d.slug IS NOT NULL${search.clause}${category.clause}
+  `).bind(...search.values, ...category.values).first();
   const total = countValue(totalRow);
   const cursor = Math.min(query.cursor, total);
   if (!total) return batch([], { ...query, cursor, total });
@@ -40,15 +43,17 @@ export async function listDashboardDocuments(env, input = {}) {
       d.latest_revision,
       d.created_at,
       d.updated_at,
+      c.category_id, c.name AS category_name,
       lr.rev_number AS latest_rev_number,
       lr.created_at AS latest_rev_created_at,
       (SELECT COUNT(*) FROM revisions r WHERE r.doc_id = d.doc_id) AS revision_count
     FROM documents d
+    LEFT JOIN categories c ON c.category_id = d.category_id
     LEFT JOIN revisions lr ON lr.rev_id = d.latest_revision
-    WHERE d.slug IS NOT NULL${search.clause}
+    WHERE d.slug IS NOT NULL${search.clause}${category.clause}
     ORDER BY d.updated_at DESC, d.doc_id ASC
     LIMIT ? OFFSET ?
-  `).bind(...search.values, query.limit, cursor).all();
+  `).bind(...search.values, ...category.values, query.limit, cursor).all();
 
   const rows = results || [];
   const root = trimBaseUrl(env.BASE_URL);
@@ -58,6 +63,7 @@ export async function listDashboardDocuments(env, input = {}) {
     const url = `${root}/d/${row.slug}/`;
     return {
       docId: row.doc_id,
+      category: row.category_id ? { id: row.category_id, name: row.category_name } : null,
       slug: row.slug,
       title: row.title,
       owner: row.owner,
@@ -125,9 +131,9 @@ export async function listDashboardPages(env, input = {}) {
 
 export async function getDashboardDocumentDetail(env, slug, baseUrl) {
   const documentRow = await env.PAGES_DB.prepare(`
-    SELECT doc_id, slug, title, owner, latest_revision, created_at, updated_at
-    FROM documents
-    WHERE slug = ?
+    SELECT d.doc_id, d.slug, d.title, d.owner, d.latest_revision, d.created_at, d.updated_at, c.category_id, c.name AS category_name
+    FROM documents d LEFT JOIN categories c ON c.category_id = d.category_id
+    WHERE d.slug = ?
   `).bind(slug).first();
   if (!documentRow) return null;
 
@@ -169,6 +175,7 @@ export async function getDashboardDocumentDetail(env, slug, baseUrl) {
   const preview = await readHtmlPreview(env, documentRow.latest_revision);
   return {
     kind: 'documents',
+    category: documentRow.category_id ? { id: documentRow.category_id, name: documentRow.category_name } : null,
     id: documentRow.slug,
     docId: documentRow.doc_id,
     slug: documentRow.slug,

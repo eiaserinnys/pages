@@ -260,7 +260,8 @@ function runDashboardClient(seedCollections, responseFor) {
   };
   const context = {
     document,
-    window: { location: { origin: BASE_URL } },
+    createCategoryController: () => ({ selected: '', categoryField: () => '' }),
+    window: { location: { origin: BASE_URL }, addEventListener() {} },
     URL,
     Intl,
     console,

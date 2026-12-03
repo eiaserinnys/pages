@@ -1,5 +1,6 @@
 'use strict';
 
+const { DASHBOARD_CATEGORIES_SCRIPT } = require('./dashboardCategories');
 const { DASHBOARD_CLIENT_SCRIPT } = require('./dashboardClient');
 const { DASHBOARD_STYLES } = require('./dashboardStyles');
 
@@ -38,10 +39,12 @@ function renderDashboard({ pages, documents = [], baseUrl }) {
             단발 게시 <span class="tab-count" data-tab-count>${escHtml(pageBatch.total)}</span>
           </button>
         </div>
+        <div class="category-picker" data-category-picker></div>
       </div>
     </header>
 
-    <section class="dashboard-workspace" data-dashboard-workspace>
+    <section class="dashboard-workspace has-categories" data-dashboard-workspace>
+      <aside class="category-panel" data-category-panel aria-label="카테고리"></aside>
       <section class="list-panel" aria-label="게시 목록">
         <div class="list-toolbar">
           <span class="result-count" data-result-count>${escHtml(documentBatch.total)}개</span>
@@ -59,9 +62,11 @@ function renderDashboard({ pages, documents = [], baseUrl }) {
       </aside>
     </section>
   </main>
+  <div data-dialog-root></div>
   <noscript>${pageBatch.items.map((page) => `<a href="${escAttr(`${baseUrl}/p/${page.id}/`)}">${escHtml(page.title)}</a>`).join('')}</noscript>
   ${jsonScript('dashboard-initial-state', initialState)}
-  <script>${DASHBOARD_CLIENT_SCRIPT}</script>`,
+  <script>${DASHBOARD_CATEGORIES_SCRIPT}
+${DASHBOARD_CLIENT_SCRIPT}</script>`,
   });
 }
 
@@ -99,7 +104,8 @@ function renderDocumentDetail({ documentRecord, revisions, baseUrl }) {
     </header>
     <section class="dashboard-section">
       <div class="section-heading"><div><p class="eyebrow">문서 메타</p><h2>문서 메타</h2></div></div>
-      <dl class="meta">
+      <dl class="meta" data-standalone-category data-slug="${escAttr(documentRecord.slug)}">
+        <div><dt>카테고리</dt><dd><span data-category-slot>불러오는 중…</span></dd></div>
         <div><dt>Stable URL</dt><dd><a href="${escAttr(stableUrl)}" target="_blank" rel="noreferrer">${escHtml(stableUrl)}</a></dd></div>
         <div><dt>Latest revision</dt><dd>${escHtml(documentRecord.latestRevision)}</dd></div>
         <div><dt>Created</dt><dd>${escHtml(formatDate(documentRecord.createdAt))}</dd></div>
@@ -115,7 +121,18 @@ function renderDocumentDetail({ documentRecord, revisions, baseUrl }) {
         </table>
       </div>
     </section>
-  </main>`,
+  </main>
+  <script>${DASHBOARD_CATEGORIES_SCRIPT}
+  (async function () {
+    const holder = document.querySelector('[data-standalone-category]');
+    const controller = createCategoryController({ onFilter() {}, onChanged() {}, onDeleted() {} });
+    await controller.load();
+    const response = await fetch('/api/dashboard/documents/' + encodeURIComponent(holder.dataset.slug));
+    if (!response.ok) { holder.querySelector('[data-category-slot]').textContent = '불러오지 못했습니다.'; return; }
+    const detail = await response.json();
+    const row = document.createElement('dl'); row.innerHTML = controller.categoryField(detail);
+    holder.querySelector('[data-category-slot]').replaceWith(...row.querySelector('dd').childNodes);
+  })();</script>`,
   });
 }
 
