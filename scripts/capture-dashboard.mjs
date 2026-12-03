@@ -159,7 +159,7 @@ function previewHtml(title, description) {
 }
 
 function seed(database, bucket) {
-  const insertDocument = database.prepare('INSERT INTO documents VALUES (?, ?, ?, ?, ?, ?, ?)');
+  const insertDocument = database.prepare('INSERT INTO documents (doc_id, slug, title, owner, latest_revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
   const insertRevision = database.prepare('INSERT INTO revisions VALUES (?, ?, ?, ?, ?)');
   const insertComment = database.prepare('INSERT INTO comments VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
 

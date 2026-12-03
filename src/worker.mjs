@@ -1,3 +1,4 @@
+import { handleCategories, assignDocumentCategory, categoryByName, listCategories } from './categories.mjs';
 import { reviewClientSource } from './reviewClient.mjs';
 import dashboardModule from './dashboard.js';
 import { createVtuberLiveSession } from './vtuberLive.mjs';
@@ -152,6 +153,19 @@ async function routeRequest(request, env, ctx) {
 
   if (request.method === "GET" && pathname.startsWith("/v/")) return serveViewRoute(request, env);
 
+  const categoryMatch = pathname.match(/^\/api\/categories(?:\/([^/]+))?$/);
+  const documentCategoryMatch = pathname.match(/^\/api\/documents\/([^/]+)\/category$/);
+  if (categoryMatch || (documentCategoryMatch && request.method === "PUT")) {
+    if (!hasBearerToken(request, env.PAGES_API_TOKEN)) {
+      const auth = await requireAuth(request, env, { json: true });
+      if (auth.response) return auth.response;
+    }
+    if (categoryMatch) return handleCategories(request, env, categoryMatch[1] && safeDecodeURIComponent(categoryMatch[1]));
+    const slug = safeDecodeURIComponent(documentCategoryMatch[1]);
+    if (!isValidDocumentSlug(slug)) return json({ error: "Not found" }, 404);
+    return assignDocumentCategory(request, env, slug);
+  }
+
   if (request.method === "GET" && pathname === "/api/dashboard/documents") {
     const auth = await requireAuth(request, env);
     if (auth.response) return auth.response;
@@ -303,6 +317,15 @@ async function uploadPage(request, env, ctx) {
   const validationError = validateUploadOptions(body);
   if (validationError) return json({ error: validationError }, 400);
 
+  let uploadCategory;
+  if (body.category !== undefined) {
+    uploadCategory = await categoryByName(env, body.category.trim());
+    if (!uploadCategory) {
+      const { categories } = await listCategories(env);
+      return json({ error: "알 수 없는 카테고리입니다.", categories: categories.map((category) => category.name) }, 400);
+    }
+  }
+
   let docStateConfig = null;
   if (body.doc) {
     try {
@@ -353,6 +376,7 @@ async function uploadPage(request, env, ctx) {
     }
     documentRecord = body.doc ? await appendRevision(env, {
       slug: body.doc,
+      categoryId: uploadCategory?.id,
       revId: id,
       title,
       owner,
@@ -408,10 +432,16 @@ async function uploadPage(request, env, ctx) {
   const viewUrl = isPrivate
     ? `${String(env.BASE_URL || "").replace(/\/+$/, "")}/v/${await createViewToken(id, env)}/`
     : null;
-  return json(buildUploadResponse({ id, baseUrl: env.BASE_URL, documentRecord, review, isPrivate, viewUrl }), 201);
+  const response = buildUploadResponse({ id, baseUrl: env.BASE_URL, documentRecord, review, isPrivate, viewUrl });
+  if (documentRecord?.slug) {
+    const row = await env.PAGES_DB.prepare('SELECT c.name FROM documents d LEFT JOIN categories c ON c.category_id = d.category_id WHERE d.slug = ?').bind(documentRecord.slug).first();
+    response.category = row?.name || null;
+  }
+  return json(response, 201);
 }
 
-function validateUploadOptions({ reviewable, webhookUrl, webhookSecret, doc, owner }) {
+function validateUploadOptions({ reviewable, webhookUrl, webhookSecret, doc, owner, category }) {
+  if (category !== undefined && (typeof category !== "string" || !doc)) return "category requires a document and a string name";
   if (reviewable !== true && (webhookUrl || webhookSecret)) return "webhook requires reviewable=true";
   if (webhookSecret !== undefined && typeof webhookSecret !== "string") return "webhookSecret must be a string";
   if (webhookSecret && !webhookUrl) return "webhookSecret requires webhookUrl";
@@ -934,6 +964,7 @@ async function appendRevision(env, input) {
     SET title = ?, owner = ?, latest_revision = ?, updated_at = ?
     WHERE doc_id = ?
   `).bind(input.title || doc.title, ownerValue(input.owner), input.revId, now, doc.docId).run();
+  if (input.categoryId !== undefined) await env.PAGES_DB.prepare('UPDATE documents SET category_id = ? WHERE doc_id = ?').bind(input.categoryId, doc.docId).run();
   return getDocument(env, slug);
 }
 

@@ -71,7 +71,7 @@ test('Worker dashboard uses D1 cursor search and R2 range unfurl without migrati
     { range: { offset: 0, length: DASHBOARD_HTML_PREVIEW_BYTES } },
   ]);
 
-  database.prepare('INSERT INTO documents VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+  database.prepare('INSERT INTO documents (doc_id, slug, title, owner, latest_revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
     'doc-damaged',
     'damaged-doc',
     'Damaged Document',
@@ -87,7 +87,7 @@ test('Worker dashboard uses D1 cursor search and R2 range unfurl without migrati
     'published',
     '2026-07-19T01:00:00Z',
   );
-  database.prepare('INSERT INTO documents VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+  database.prepare('INSERT INTO documents (doc_id, slug, title, owner, latest_revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
     'anon-damaged',
     null,
     'Damaged Page',
