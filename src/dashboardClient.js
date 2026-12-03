@@ -54,7 +54,6 @@ const DASHBOARD_CLIENT_SCRIPT = `
     renderActiveList();
     prefetchNext(activeCollection());
     requestAnimationFrame(maybeLoadMore);
-
     function normalizeCollection(value, endpoint) {
       const collection = value && typeof value === 'object' ? value : {};
       return {
@@ -74,7 +73,6 @@ const DASHBOARD_CLIENT_SCRIPT = `
         prefetchPromise: null,
       };
     }
-
     function switchTab(kind) {
       if (!state.collections[kind] || kind === state.activeKind) return;
       state.activeKind = kind;
@@ -89,7 +87,6 @@ const DASHBOARD_CLIENT_SCRIPT = `
       prefetchNext(collection);
       requestAnimationFrame(maybeLoadMore);
     }
-
     function handleSearchInput() {
       state.query = elements.search.value.trim();
       elements.clear.hidden = !elements.search.value;
@@ -342,6 +339,7 @@ const DASHBOARD_CLIENT_SCRIPT = `
     }
 
     async function showDetail(kind, id) {
+      const fromRow = document.activeElement?.matches('[data-select-item]');
       state.selected = { kind: kind, id: id };
       updateDrawer();
       state.detailRequest += 1;
@@ -351,11 +349,15 @@ const DASHBOARD_CLIENT_SCRIPT = `
       elements.detail.setAttribute('aria-hidden', 'false');
       elements.detailContent.innerHTML = '<div class="detail-placeholder">상세 정보를 불러오는 중…</div>';
       renderActiveList();
+      if (window.innerWidth <= 900) elements.detailContent.innerHTML = '<div class="detail-placeholder"><button class="icon-button" type="button" data-close-detail aria-label="상세 패널 닫기">×</button>상세 정보를 불러오는 중…</div>';
+      if (window.innerWidth <= 900) elements.detailContent.querySelector('[data-close-detail]').focus();
+      else if (fromRow) focusSelectedRow(kind, id);
       try {
         const endpoint = kind === 'documents' ? '/api/dashboard/documents/' : '/api/dashboard/pages/';
         const detail = await fetchJson(endpoint + encodeURIComponent(id));
         if (requestId !== state.detailRequest || !isSelected(kind, id)) return;
         elements.detailContent.innerHTML = renderDetail(detail);
+        if (window.innerWidth <= 900) elements.detailContent.querySelector('[data-close-detail]').focus();
       } catch (error) {
         if (requestId === state.detailRequest) {
           elements.detailContent.innerHTML = '<p class="notice">' + escapeHtml(error.message) + '</p>';
@@ -363,7 +365,12 @@ const DASHBOARD_CLIENT_SCRIPT = `
       }
     }
 
+    function focusSelectedRow(kind, id) {
+      Array.from(elements.items.querySelectorAll('[data-select-item]')).find((item) => item.dataset.kind === kind && item.dataset.itemId === id)?.focus();
+    }
+
     function closeDetail() {
+      const previous = state.selected;
       state.selected = null;
       updateDrawer();
       state.detailRequest += 1;
@@ -372,6 +379,7 @@ const DASHBOARD_CLIENT_SCRIPT = `
       elements.detail.setAttribute('aria-hidden', 'true');
       elements.detailContent.innerHTML = '<div class="detail-placeholder">항목을 선택하면 상세 정보가 표시됩니다.</div>';
       renderActiveList();
+      if (previous) focusSelectedRow(previous.kind, previous.id);
     }
 
     function renderDetail(detail) {

@@ -105,7 +105,7 @@ function renderDocumentDetail({ documentRecord, revisions, baseUrl }) {
     <section class="dashboard-section">
       <div class="section-heading"><div><p class="eyebrow">문서 메타</p><h2>문서 메타</h2></div></div>
       <dl class="meta" data-standalone-category data-slug="${escAttr(documentRecord.slug)}">
-        <div><dt>카테고리</dt><dd><span data-category-slot>불러오는 중…</span></dd></div>
+        <div><dt><label for="detail-category">카테고리</label></dt><dd><span data-category-slot>불러오는 중…</span></dd></div>
         <div><dt>Stable URL</dt><dd><a href="${escAttr(stableUrl)}" target="_blank" rel="noreferrer">${escHtml(stableUrl)}</a></dd></div>
         <div><dt>Latest revision</dt><dd>${escHtml(documentRecord.latestRevision)}</dd></div>
         <div><dt>Created</dt><dd>${escHtml(formatDate(documentRecord.createdAt))}</dd></div>
@@ -126,7 +126,6 @@ function renderDocumentDetail({ documentRecord, revisions, baseUrl }) {
   (async function () {
     const holder = document.querySelector('[data-standalone-category]');
     const controller = createCategoryController({ onFilter() {}, onChanged() {}, onDeleted() {} });
-    await controller.load();
     const response = await fetch('/api/dashboard/documents/' + encodeURIComponent(holder.dataset.slug));
     if (!response.ok) { holder.querySelector('[data-category-slot]').textContent = '불러오지 못했습니다.'; return; }
     const detail = await response.json();
