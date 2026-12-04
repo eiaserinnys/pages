@@ -12,6 +12,7 @@ export const PagesDocState = globalThis.PagesDocState;
 export function fixture(t) {
   const db = createDatabase();
   t.after(() => db.close());
+  db.prepare('INSERT INTO categories (category_id, name, created_at) VALUES (?, ?, ?)').run('reports', 'Reports', '2026-01-01');
   const env = {
     PAGES_DB: d1(db),
     PAGES_BUCKET: createBucket(),

@@ -95,17 +95,19 @@ cd /opt/pages
 runuser -u pages -- node src/node/server.mjs
 ```
 
-It prints `[pages-node] listening on http://127.0.0.1:3110 (database: /var/lib/pages/pages.sqlite)` and applies the database migrations on the first start. (`npm start` runs the same file.) Leave it running, open a second shell on the server and upload a document with the API token:
+It prints `[pages-node] listening on http://127.0.0.1:3110 (database: /var/lib/pages/pages.sqlite)` and applies the database migrations on the first start. (`npm start` runs the same file.) Leave it running, open a second shell on the server and create a category and upload a document with the API token:
 
 ```bash
 TOKEN=$(grep '^PAGES_API_TOKEN=' /opt/pages/.env | cut -d= -f2)
+curl -sS -X POST http://127.0.0.1:3110/api/categories \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"name":"Reports"}'
 curl -sS -w '\n%{http_code}\n' -X POST http://127.0.0.1:3110/api/pages \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  --data '{"doc":"hello","title":"Hello","html":"<html><body><h1>It works</h1></body></html>"}'
+  --data '{"doc":"hello","category":"Reports","title":"Hello","html":"<html><body><h1>It works</h1></body></html>"}'
 curl -sS -w '\n%{http_code}\n' http://127.0.0.1:3110/d/hello/
 ```
 
-The first call prints the JSON answer (the page `url`, `stableUrl` and `private`) and then `201`; the second prints the page you just uploaded and then `200`. The request body is the same as in [Upload a page](#upload-a-page). Stop the server with `Ctrl-C` in the first shell.
+The upload call prints the JSON answer (the page `url`, `stableUrl` and `private`) and then `201`; the last call prints the page you just uploaded and then `200`. The request body is the same as in [Upload a page](#upload-a-page). Stop the server with `Ctrl-C` in the first shell.
 
 **5. Run it with systemd.** One process only; do not start a second copy, because the change event stream (`/api/events`) lives inside the process.
 
@@ -261,12 +263,14 @@ npx --yes wrangler@4.86.0 secret put ALLOWED_EMAILS
 
 If the five values are in a dotenv file, `npm run worker:set-secrets -- --source-env <file>` sets all of them (it needs `python3`; without `--source-env` it reads the same names from the environment). Secrets survive later deploys. Until all five exist, every request answers `500`.
 
-**7. Add the redirect URI** `<BASE_URL>/auth/google/callback` to the Google OAuth client if you have not yet (with `workers.dev`, this is the first time you know the address). Then upload a document and open `<BASE_URL>/` to sign in:
+**7. Add the redirect URI** `<BASE_URL>/auth/google/callback` to the Google OAuth client if you have not yet (with `workers.dev`, this is the first time you know the address). Then create a category, upload a document and open `<BASE_URL>/` to sign in:
 
 ```bash
+curl -sS -X POST https://pages.example.com/api/categories \
+  -H 'Authorization: Bearer <your PAGES_API_TOKEN>' -H 'Content-Type: application/json' --data '{"name":"Reports"}'
 curl -sS -X POST https://pages.example.com/api/pages \
   -H 'Authorization: Bearer <your PAGES_API_TOKEN>' -H 'Content-Type: application/json' \
-  --data '{"doc":"hello","title":"Hello","html":"<html><body><h1>It works</h1></body></html>"}'
+  --data '{"doc":"hello","category":"Reports","title":"Hello","html":"<html><body><h1>It works</h1></body></html>"}'
 ```
 
 Replace the address with your `BASE_URL`; `https://pages.example.com/d/hello/` (your address) then shows the page.
@@ -327,6 +331,7 @@ Content-Type: application/json
   "title": "My Report",          // optional, defaults to "(제목 없음)"
   "owner": "api",                // optional document owner, defaults to "api"
   "doc": "my-report",            // optional, opt-in stable document slug
+  "category": "Reports",        // required for a new document
   "private": false,              // optional boolean; omitted means public or inherited (see below)
   "reviewable": true,            // optional boolean; enables review annotations
   "reviewPaths": ["index.html"], // optional, requires reviewable=true; omit to attach the review UI to all HTML files
@@ -338,6 +343,8 @@ Content-Type: application/json
 The upload endpoint accepts a JSON body only; it does not accept `multipart/form-data`. Send either `html` (one HTML string) or `files` with an `entrypoint` (a multifile bundle), never both. Request bodies above 75 MB are rejected with `413`.
 
 `private` is optional. When it is a boolean, that value is stored. When it is omitted, an upload without `doc`, and a first upload to a new `doc`, is public; a re-upload to an existing `doc` follows the latest revision visibility of that document.
+
+`category` is required when publishing a new `doc`; omitting it returns `400` with the available category names. Re-publishing an existing document may omit `category` to retain its current category.
 
 **Response `201`** — the response always includes the page id, its URL, and the resolved visibility:
 
@@ -620,6 +627,6 @@ The one-time migration helpers live in `scripts/` (`npm run worker:migrate:data`
 
 ### 카테고리 API
 
-로그인 세션 또는 `PAGES_API_TOKEN` Bearer 토큰으로 `GET/POST /api/categories`, `PATCH/DELETE /api/categories/:id`, `PUT /api/documents/:slug/category`를 사용할 수 있습니다. 문서 목록은 `category=<id>` 또는 `category=uncategorized`로 필터링합니다. `POST /api/pages`에 `doc`과 `category` 이름을 함께 보내면 발행 시 분류하며, `category`를 생략한 재발행은 기존 분류를 유지합니다.
+로그인 세션 또는 `PAGES_API_TOKEN` Bearer 토큰으로 `GET/POST /api/categories`, `PATCH/DELETE /api/categories/:id`, `PUT /api/documents/:slug/category`를 사용할 수 있습니다. 문서 목록은 `category=<id>` 또는 `category=uncategorized`로 필터링합니다. `POST /api/pages`로 새 문서를 발행할 때는 기존 `category` 이름을 함께 보내야 하며, 생략하면 카테고리 목록과 함께 400을 반환합니다. `category`를 생략한 재발행은 기존 분류를 유지합니다.
 
 TSV의 `slug`와 `category` 열로 일괄 배정하려면 `PAGES_API_TOKEN`을 설정한 뒤 `node scripts/assign-categories.mjs --tsv <경로> --base-url <주소> [--order "이름,이름"]`을 실행합니다.

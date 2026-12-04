@@ -13,6 +13,7 @@ const files = [
 async function fixture(t) {
   const db = createDatabase();
   t.after(() => db.close());
+  db.prepare('INSERT INTO categories (category_id, name, created_at) VALUES (?, ?, ?)').run('reports', 'Reports', '2026-01-01');
   const env = { PAGES_DB: d1(db), PAGES_BUCKET: createBucket(), PAGES_API_TOKEN: 'token', SESSION_SECRET: 'secret', BASE_URL: base, GOOGLE_CLIENT_ID: 'client', GOOGLE_CLIENT_SECRET: 'secret', ALLOWED_EMAILS: 'tester@example.com' };
   const token = await signToken({ email: 'tester@example.com', exp: Math.floor(Date.now() / 1000) + 3600 }, env.SESSION_SECRET);
   const auth = { Cookie: `pages.session=${token}` };
@@ -30,7 +31,7 @@ async function fixture(t) {
 for (const kind of ['documents', 'pages']) {
   test(`dashboard issues and revokes ${kind} links`, { timeout: 60_000 }, async (t) => {
     const f = await fixture(t);
-    const uploaded = await f.upload({ private: true, ...(kind === 'documents' ? { doc: 'private-doc' } : {}) });
+    const uploaded = await f.upload({ private: true, ...(kind === 'documents' ? { doc: 'private-doc', category: 'Reports' } : {}) });
     const path = `/api/dashboard/${kind}/${kind === 'documents' ? 'private-doc' : uploaded.id}`;
     assert.equal((await f.issue(path, 2)).status, 400);
     assert.equal((await f.issue(path, 7, {})).status, 401);
@@ -55,7 +56,7 @@ for (const kind of ['documents', 'pages']) {
     assert.equal((await f.call(new URL(other.url).pathname)).status, 200);
     assert.equal((await f.detail(path)).viewLinks.find((item) => item.id === link.id).status, 'revoked');
     assert.equal((await f.call('/api/dashboard/view-links/0000000000000000', { method: 'DELETE', headers: f.auth })).status, 404);
-    const publicUpload = await f.upload({ private: false, ...(kind === 'documents' ? { doc: 'public-doc' } : {}) });
+    const publicUpload = await f.upload({ private: false, ...(kind === 'documents' ? { doc: 'public-doc', category: 'Reports' } : {}) });
     const publicPath = `/api/dashboard/${kind}/${kind === 'documents' ? 'public-doc' : publicUpload.id}`;
     assert.equal((await f.issue(publicPath)).status, 409);
     assert.deepEqual((await f.detail(publicPath)).viewLinks, []);
@@ -64,7 +65,7 @@ for (const kind of ['documents', 'pages']) {
 
 test('publishing, old tokens, expiry and revisions', { timeout: 60_000 }, async (t) => {
   const f = await fixture(t);
-  const first = await f.upload({ private: true, doc: 'revisions' });
+  const first = await f.upload({ private: true, doc: 'revisions', category: 'Reports' });
   const path = '/api/dashboard/documents/revisions';
   const original = (await f.detail(path)).viewLinks[0];
   assert.equal(original.source, 'publish');
