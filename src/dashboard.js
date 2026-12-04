@@ -2,6 +2,7 @@
 
 const { DASHBOARD_CATEGORIES_SCRIPT } = require('./dashboardCategories');
 const { DASHBOARD_CLIENT_SCRIPT } = require('./dashboardClient');
+const { DASHBOARD_VIEW_LINKS_SCRIPT } = require('./dashboardViewLinks');
 const { DASHBOARD_STYLES } = require('./dashboardStyles');
 
 const DEFAULT_DASHBOARD_LIMIT = 24;
@@ -66,6 +67,7 @@ function renderDashboard({ pages, documents = [], baseUrl }) {
   <noscript>${pageBatch.items.map((page) => `<a href="${escAttr(`${baseUrl}/p/${page.id}/`)}">${escHtml(page.title)}</a>`).join('')}</noscript>
   ${jsonScript('dashboard-initial-state', initialState)}
   <script>${DASHBOARD_CATEGORIES_SCRIPT}
+${DASHBOARD_VIEW_LINKS_SCRIPT}
 ${DASHBOARD_CLIENT_SCRIPT}</script>`,
   });
 }

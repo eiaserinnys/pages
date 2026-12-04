@@ -31,13 +31,13 @@ const DASHBOARD_CLIENT_SCRIPT = `
       onChanged() { resetCollection('documents', state.query); },
       onDeleted() { resetCollection('documents', state.query); if (state.selected && state.selected.kind === 'documents') showDetail('documents', state.selected.id); },
     });
+    const viewLinks = createViewLinkController({ formatDate });
     function updateDrawer() {
       const covered = !!state.selected && window.innerWidth <= 900;
       [document.querySelector('.dashboard-controls'), document.querySelector('.list-panel'), document.querySelector('[data-category-panel]')].forEach(function (element) { if (element) element.inert = covered; });
     }
     window.addEventListener('resize', updateDrawer);
     let searchTimer = null;
-
     elements.tabs.forEach(function (tab) {
       tab.addEventListener('click', function () { switchTab(tab.dataset.tab); });
     });
@@ -409,7 +409,7 @@ const DASHBOARD_CLIENT_SCRIPT = `
           metaRow('생성일', formatDate(detail.createdAt)) +
           (!isPage ? metaRow('수정일', formatDate(detail.updatedAt)) : '') +
           metaRow('URL', detail.url || '-') +
-        '</dl>' + revisions +
+        '</dl>' + viewLinks.render(detail) + revisions +
       '</div>';
     }
 

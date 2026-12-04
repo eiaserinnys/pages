@@ -72,7 +72,7 @@ const DASHBOARD_CATEGORY_STYLES = `
 .icon-button.quiet { border-color: transparent; background: transparent; color: var(--muted); }
 .icon-button.quiet:hover { background: rgba(0, 0, 0, 0.055); color: var(--text); }
 .icon-button.quiet.danger-hover:hover { background: rgba(215, 0, 21, 0.07); color: var(--red); }
-.icon-button:disabled { cursor: default; opacity: 0.32; }
+.button:disabled, .icon-button:disabled { cursor: default; opacity: 0.32; }
 .icon-button:disabled:hover { background: transparent; color: var(--muted); }
 
 
@@ -198,6 +198,16 @@ const DASHBOARD_CATEGORY_STYLES = `
 .meta[data-standalone-category] .category-select { max-width: 320px; font-size: inherit; }
 .meta[data-standalone-category] .category-retry { display: flex; width: max-content; margin-top: 4px; }
 .field-row .category-error { padding: 4px 0; }
+.view-link-error { padding: 4px 0 0; }
+[data-view-links] .revision-list { grid-template-columns: auto minmax(0, 1fr) auto; }
+[data-view-links] .revision-item { grid-column: 1 / -1; grid-template-columns: subgrid; column-gap: 8px; }
+[data-view-links] .revision-item > span:last-child:empty { height: 34px; }
+[data-view-links] .revision-item.is-ended .revision-meta { color: var(--muted); }
+.view-link-controls.detail-actions { margin-top: 10px; }
+[data-view-links] .status-pill { color: var(--text); }
+[data-view-links] .revision-meta { white-space: normal; color: var(--text); }
+.view-link-date { display: inline-block; white-space: nowrap; }
+.view-link-controls .category-select { width: auto; }
 
 `;
 module.exports = { DASHBOARD_CATEGORY_STYLES };
