@@ -23,7 +23,9 @@ function createViewLinkController(config) {
     const rows = (detail.viewLinks || []).map((link) => {
       const status = { active: '유효', expired: '만료', revoked: '폐기됨' }[link.status];
       const actions = link.status === 'active' ? '<span class="row-actions">' + button('copy', '링크 복사', icons.copy) + button('revoke', '링크 폐기', icons.delete) + '</span>' : '<span></span>';
-      return '<article class="revision-item" data-view-link-id="' + esc(link.id) + '"><span class="status-pill">' + status + '</span><span class="revision-meta">' + '<span class="view-link-date">' + esc(config.formatDate(link.expiresAt)) + '</span>' + (link.latest ? '' : ' · <span class="view-link-date">이전 판</span>') + '</span>' + actions + '</article>';
+      const ended = link.status !== 'active';
+      const date = link.status === 'revoked' ? link.revokedAt : link.expiresAt;
+      return '<article class="revision-item' + (ended ? ' is-ended' : '') + '" data-view-link-id="' + esc(link.id) + '"><span class="status-pill">' + status + '</span><span class="revision-meta">' + '<span class="view-link-date">' + (link.status === 'revoked' ? '' : '~ ') + esc(config.formatDate(date)) + '</span>' + (link.latest ? '' : ' · <span class="view-link-date">이전 판</span>') + '</span>' + actions + '</article>';
     }).join('');
     return '<section data-view-links><h3 class="revision-heading">보기 링크</h3><div class="detail-actions view-link-controls"><select class="category-select" data-view-days aria-label="유효기간"><option value="1">1일</option><option value="7" selected>7일</option><option value="30">30일</option></select><button class="button compact" type="button" data-view-action="issue">발급</button></div><p class="category-error view-link-error" data-view-error role="status"></p><div class="revision-list">' + rows + '</div></section>';
   }

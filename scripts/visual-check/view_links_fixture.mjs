@@ -26,7 +26,7 @@ const oldId = 'bbbbbbbbbbbb';
 database.prepare('INSERT INTO revisions VALUES (?, ?, ?, ?, ?)').run(oldId, 'sample-0', 2, 'published', stamp);
 database.prepare('UPDATE revisions SET rev_number = 3 WHERE rev_id = ?').run('000000000000');
 for (const [id, rev, source, created, expires, revoked] of [
-  ['1111111111111111', '000000000000', 'dashboard', '2026-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z', null],
+  ['1111111111111111', '000000000000', 'dashboard', '2026-01-01T00:00:00.000Z', '2026-12-31T03:59:00.000Z', null],
   ['2222222222222222', '000000000000', 'publish', '2025-01-01T00:00:00.000Z', '2025-01-08T00:00:00.000Z', null],
   ['3333333333333333', '000000000000', 'dashboard', '2024-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z', '2024-01-02T00:00:00.000Z'],
   ['4444444444444444', oldId, 'publish', '2023-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z', null],
