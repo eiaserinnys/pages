@@ -105,7 +105,9 @@ test('a new document without a category is rejected with available categories an
   assert.equal(rejected.status, 400);
   const error = await rejected.json();
   assert.ok(error.error.startsWith('새 문서는 카테고리를 정해야 합니다.'));
-  assert.ok(error.categories.includes('Reports'));
+  const reports = error.categories.find((category) => category.name === 'Reports');
+  assert.ok(reports);
+  assert.equal(typeof reports.documentCount, 'number');
 
   const created = await upload({ doc: 'new-report', category: 'Reports' });
   assert.equal(created.status, 201);

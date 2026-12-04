@@ -344,7 +344,7 @@ The upload endpoint accepts a JSON body only; it does not accept `multipart/form
 
 `private` is optional. When it is a boolean, that value is stored. When it is omitted, an upload without `doc`, and a first upload to a new `doc`, is public; a re-upload to an existing `doc` follows the latest revision visibility of that document.
 
-`category` is required when publishing a new `doc`; omitting it returns `400` with the available category names. Re-publishing an existing document may omit `category` to retain its current category.
+`category` is required when publishing a new `doc`; omitting it returns `400` with the available categories (the same items as `GET /api/categories`). Re-publishing an existing document may omit `category` to retain its current category.
 
 **Response `201`** — the response always includes the page id, its URL, and the resolved visibility:
 
