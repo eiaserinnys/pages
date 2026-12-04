@@ -6,7 +6,7 @@ const SLUG = 'state-doc';
 const opts = (call) => ({ fetch: workerFetchFor(call), baseUrl: BASE_URL });
 
 async function publish(upload, html, extra = {}) {
-  const response = await upload({ doc: SLUG, html, ...extra });
+  const response = await upload({ doc: SLUG, category: 'Reports', html, ...extra });
   assert.equal(response.status, 201, await response.clone().text());
   return response;
 }
@@ -68,6 +68,7 @@ test('marker in a bundle entrypoint registers state; anonymous uploads ignore it
   const html = markerHtml(config);
   const response = await upload({
     doc: SLUG,
+    category: 'Reports',
     entrypoint: 'main.html',
     files: [{ path: 'main.html', content: Buffer.from(html).toString('base64'), encoding: 'base64' }],
   });

@@ -29,6 +29,7 @@ function createEventsNamespace() {
 function fixture(t, events = createEventsNamespace()) {
   const db = createDatabase();
   t.after(() => db.close());
+  db.prepare('INSERT INTO categories (category_id, name, created_at) VALUES (?, ?, ?)').run('reports', 'Reports', '2026-01-01');
   const bucket = createBucket();
   const pending = [];
   const ctx = { waitUntil(promise) { pending.push(promise); } };
@@ -79,7 +80,7 @@ test('a successful write notifies the open stream once', { timeout: 60_000 }, as
   const reader = stream.body.getReader();
   t.after(() => reader.cancel());
 
-  const response = await upload({ doc: 'shared-doc', entrypoint: 'index.html', files: bundleFiles });
+  const response = await upload({ doc: 'shared-doc', category: 'Reports', entrypoint: 'index.html', files: bundleFiles });
   assert.equal(response.status, 201);
   await settle();
 
@@ -115,7 +116,7 @@ test('a failing notification leaves the write response successful', { timeout: 6
   };
   const { upload, settle } = fixture(t, events);
 
-  const response = await upload({ doc: 'resilient-doc', entrypoint: 'index.html', files: bundleFiles });
+  const response = await upload({ doc: 'resilient-doc', category: 'Reports', entrypoint: 'index.html', files: bundleFiles });
   assert.equal(response.status, 201);
   await settle();
 });

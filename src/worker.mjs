@@ -346,7 +346,20 @@ async function uploadPage(request, env, ctx) {
     uploadCategory = await categoryByName(env, body.category.trim());
     if (!uploadCategory) {
       const { categories } = await listCategories(env);
-      return json({ error: "알 수 없는 카테고리입니다.", categories: categories.map((category) => category.name) }, 400);
+      return json({ error: "알 수 없는 카테고리입니다.", categories }, 400);
+    }
+  }
+
+  let existingDocument;
+  if (body.doc && body.category === undefined) {
+    try {
+      existingDocument = await getDocument(env, body.doc);
+    } catch (err) {
+      return json({ error: err.message }, 400);
+    }
+    if (!existingDocument) {
+      const { categories } = await listCategories(env);
+      return json({ error: "새 문서는 카테고리를 정해야 합니다.", categories }, 400);
     }
   }
 
@@ -394,8 +407,8 @@ async function uploadPage(request, env, ctx) {
   let isPrivate = body.private === true;
   try {
     if (body.doc && typeof body.private !== "boolean") {
-      const existingDocument = await getDocument(env, body.doc);
-      const latestMeta = existingDocument?.latestRevision ? await readMeta(env, existingDocument.latestRevision) : null;
+      const previousDocument = existingDocument ?? await getDocument(env, body.doc);
+      const latestMeta = previousDocument?.latestRevision ? await readMeta(env, previousDocument.latestRevision) : null;
       isPrivate = latestMeta?.private === true;
     }
     documentRecord = body.doc ? await appendRevision(env, {

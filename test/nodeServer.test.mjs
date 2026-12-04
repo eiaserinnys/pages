@@ -45,10 +45,16 @@ test('self-hosted Node server uploads, serves, and keeps documents across restar
 
   let running = await start(dbFile, port);
   t.after(() => running.stop());
+  const category = await fetch(`${running.base}/api/categories`, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'Reports' }),
+  });
+  assert.equal(category.status, 201);
   const upload = await fetch(`${running.base}/api/pages`, {
     method: 'POST',
     headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ doc: 'node-doc', title: 'Node Doc', html: '<html><body>Hello Node</body></html>' }),
+    body: JSON.stringify({ doc: 'node-doc', category: 'Reports', title: 'Node Doc', html: '<html><body>Hello Node</body></html>' }),
   });
   assert.equal(upload.status, 201);
   const created = await upload.json();
@@ -86,6 +92,12 @@ test('self-hosted Node server streams change events to a signed-in dashboard', {
   const running = await start(dbFile, await freePort());
   t.after(() => running.stop());
 
+  const category = await fetch(`${running.base}/api/categories`, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'Reports' }),
+  });
+  assert.equal(category.status, 201);
   const payload = Buffer.from(JSON.stringify({ email: 'tester@example.com', exp: Math.floor(Date.now() / 1000) + 60 })).toString('base64url');
   const cookie = `pages.session=${payload}.${createHmac('sha256', 'secret').update(payload).digest('base64url')}`;
   const stream = await fetch(`${running.base}/api/events`, { headers: { cookie } });
@@ -97,7 +109,7 @@ test('self-hosted Node server streams change events to a signed-in dashboard', {
   const upload = await fetch(`${running.base}/api/pages`, {
     method: 'POST',
     headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ doc: 'event-doc', title: 'Event Doc', html: '<html><body>Event</body></html>' }),
+    body: JSON.stringify({ doc: 'event-doc', category: 'Reports', title: 'Event Doc', html: '<html><body>Event</body></html>' }),
   });
   assert.equal(upload.status, 201);
 

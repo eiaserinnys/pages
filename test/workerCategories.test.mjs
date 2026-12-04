@@ -96,6 +96,24 @@ test('upload category is validated, assigned, and preserved when omitted', { tim
   assert.equal((await upload({ category: 'Reports' })).status, 400);
 });
 
+test('a new document without a category is rejected with available categories and is not created', { timeout: 60_000 }, async (t) => {
+  const { call } = fixture(t);
+  await create(call, 'Reports');
+  const upload = (body) => call('/api/pages', { method: 'POST', body: { html: '<html><body>Report</body></html>', ...body } });
+
+  const rejected = await upload({ doc: 'new-report' });
+  assert.equal(rejected.status, 400);
+  const error = await rejected.json();
+  assert.ok(error.error.startsWith('새 문서는 카테고리를 정해야 합니다.'));
+  const reports = error.categories.find((category) => category.name === 'Reports');
+  assert.ok(reports);
+  assert.equal(typeof reports.documentCount, 'number');
+
+  const created = await upload({ doc: 'new-report', category: 'Reports' });
+  assert.equal(created.status, 201);
+  assert.equal((await created.json()).revNumber, 1);
+});
+
 test('TSV assignment creates categories in order, reports missing slug, and is idempotent', { timeout: 60_000 }, async (t) => {
   const { env } = fixture(t);
   const { assignCategories } = await import('../scripts/assign-categories.mjs');

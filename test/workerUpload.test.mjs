@@ -13,6 +13,7 @@ const bundleFiles = [{
 function fixture(t) {
   const db = createDatabase();
   t.after(() => db.close());
+  db.prepare('INSERT INTO categories (category_id, name, created_at) VALUES (?, ?, ?)').run('reports', 'Reports', '2026-01-01');
   const bucket = createBucket();
   const env = {
     PAGES_DB: d1(db),
@@ -62,7 +63,7 @@ test('re-upload preserves an omitted or blank title and accepts a new title', { 
     return (await response.json()).title;
   };
 
-  const first = await upload({ doc, title: '첫 제목', entrypoint: 'index.html', files: bundleFiles });
+  const first = await upload({ doc, category: 'Reports', title: '첫 제목', entrypoint: 'index.html', files: bundleFiles });
   assert.equal(first.status, 201);
 
   const inherited = await upload({ doc, entrypoint: 'index.html', files: bundleFiles });
@@ -83,7 +84,7 @@ test('re-upload preserves an omitted or blank title and accepts a new title', { 
 
 test('a new document uploaded without a title uses the default title', { timeout: 60_000 }, async (t) => {
   const { call, upload } = fixture(t);
-  const response = await upload({ doc: 'untitled-doc', entrypoint: 'index.html', files: bundleFiles });
+  const response = await upload({ doc: 'untitled-doc', category: 'Reports', entrypoint: 'index.html', files: bundleFiles });
   assert.equal(response.status, 201);
   assert.equal((await response.json()).title, '(제목 없음)');
 
@@ -95,7 +96,7 @@ test('a new document uploaded without a title uses the default title', { timeout
 test('re-upload inherits the previous revision privacy when private is omitted', { timeout: 60_000 }, async (t) => {
   const { bucket, call, upload } = fixture(t);
 
-  const first = await upload({ doc: 'shared-doc', private: true, entrypoint: 'index.html', files: bundleFiles });
+  const first = await upload({ doc: 'shared-doc', category: 'Reports', private: true, entrypoint: 'index.html', files: bundleFiles });
   assert.equal(first.status, 201);
   assert.equal((await first.json()).private, true);
 
@@ -126,7 +127,7 @@ test('re-upload inherits the previous revision privacy when private is omitted',
 test('a new document uploaded without private stays public', { timeout: 60_000 }, async (t) => {
   const { call, upload } = fixture(t);
 
-  const response = await upload({ doc: 'fresh-doc', entrypoint: 'index.html', files: bundleFiles });
+  const response = await upload({ doc: 'fresh-doc', category: 'Reports', entrypoint: 'index.html', files: bundleFiles });
   assert.equal(response.status, 201);
   const body = await response.json();
   assert.equal(body.private, false);
