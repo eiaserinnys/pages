@@ -37,7 +37,7 @@ def scenario(probe):
     def document(page, ctx):
         open_detail(page)
         assert page.locator('[data-view-link-id]').count() == 4
-        assert page.get_by_text('이전 판', exact=False).count() > 0
+        assert page.get_by_text('(이전 판)', exact=True).count() > 0
         assert page.get_by_text('만료', exact=True).count() > 0
         assert page.get_by_text('폐기됨', exact=True).count() > 0
 

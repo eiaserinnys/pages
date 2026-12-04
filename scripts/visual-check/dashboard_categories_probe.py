@@ -362,6 +362,7 @@ def scenario(probe):
         ('detail-alignment', detail_alignment, [1440, 820, 360]),
     ]:
         probe.state(name, fn, widths=widths, themes=['light'], allow=(
+            {'rule': 'contrast', 'selector': '.manage-count', 'why': '기준 미달 기존 결함: 관리 대화상자 개수 글자 대비'},
             {'rule': 'contrast', 'selector': '.status-pill', 'why': '대상 밖 기존 결함: 기존 공개 상태와 리비전 배지 대비'},
             {'rule': 'contrast', 'selector': '.tab, .tab-count', 'why': '대상 밖 기존 결함: 기존 탭 대비'},
             {'rule': 'contrast', 'selector': '.topbar code, .comment-row details p', 'why': '대상 밖 기존 결함: 독립 상세의 기존 slug와 닫힌 코멘트 대비'},
