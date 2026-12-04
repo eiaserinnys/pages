@@ -261,6 +261,7 @@ function runDashboardClient(seedCollections, responseFor) {
   const context = {
     document,
     createCategoryController: () => ({ selected: '', categoryField: () => '' }),
+    createViewLinkController: () => ({ render: () => '' }),
     window: { location: { origin: BASE_URL }, addEventListener() {} },
     URL,
     Intl,

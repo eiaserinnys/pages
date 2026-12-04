@@ -1,3 +1,4 @@
+import { createRecordedViewLink, revokeViewLink, viewLinkRecord } from './viewLinks.mjs';
 import { handleCategories, assignDocumentCategory, categoryByName, listCategories } from './categories.mjs';
 import { reviewClientSource } from './reviewClient.mjs';
 import dashboardModule from './dashboard.js';
@@ -5,7 +6,6 @@ import { createVtuberLiveSession } from './vtuberLive.mjs';
 import { hmacBase64Url, base64Decode, base64Encode, base64UrlDecode, base64UrlEncode, safeEqual, textDecode, textEncode } from './signedTokens.mjs';
 import {
   authorizeOAuthClient,
-  createViewToken,
   exchangeOAuthToken,
   oauthDiscovery,
   registerOAuthClient,
@@ -184,6 +184,30 @@ async function routeRequest(request, env, ctx) {
     return openChangeEventStream(env);
   }
 
+  const issueLinkMatch = pathname.match(/^\/api\/dashboard\/(documents|pages)\/([^/]+)\/view-links$/);
+  if (request.method === "POST" && issueLinkMatch) {
+    const auth = await requireAuth(request, env, { json: true });
+    if (auth.response) return auth.response;
+    const id = safeDecodeURIComponent(issueLinkMatch[2]);
+    const detail = issueLinkMatch[1] === "documents"
+      ? (isValidDocumentSlug(id) ? await getDashboardDocumentDetail(env, id, env.BASE_URL) : null)
+      : await getDashboardPageDetail(env, id, env.BASE_URL);
+    if (!detail) return json({ error: "Not found" }, 404);
+    let body;
+    try { body = await request.json(); } catch { return json({ error: "Invalid request" }, 400); }
+    if (!body || ![1, 7, 30].includes(body.days)) return json({ error: "Invalid duration" }, 400);
+    if (!detail.private) return json({ error: "공개 항목에는 보기 링크를 발급할 수 없습니다." }, 409);
+    return json(await createRecordedViewLink(env, detail.latestRevision || detail.id, "dashboard", body.days), 201);
+  }
+
+  const revokeLinkMatch = pathname.match(/^\/api\/dashboard\/view-links\/([^/]+)$/);
+  if (request.method === "DELETE" && revokeLinkMatch) {
+    const auth = await requireAuth(request, env, { json: true });
+    if (auth.response) return auth.response;
+    const link = /^[0-9a-f]{16}$/.test(revokeLinkMatch[1]) ? await revokeViewLink(env, revokeLinkMatch[1]) : null;
+    return link ? json(link) : json({ error: "Not found" }, 404);
+  }
+
   const dashboardDocumentVisibilityMatch = pathname.match(/^\/api\/dashboard\/documents\/([^/]+)\/visibility$/);
   if (request.method === "PATCH" && dashboardDocumentVisibilityMatch) {
     const auth = await requireAuth(request, env);
@@ -195,7 +219,7 @@ async function routeRequest(request, env, ctx) {
 
   const dashboardDocumentApiMatch = pathname.match(/^\/api\/dashboard\/documents\/([^/]+)$/);
   if (request.method === "GET" && dashboardDocumentApiMatch) {
-    const auth = await requireAuth(request, env);
+    const auth = await requireAuth(request, env, { json: true });
     if (auth.response) return auth.response;
     const slug = safeDecodeURIComponent(dashboardDocumentApiMatch[1]);
     if (!isValidDocumentSlug(slug)) return json({ error: "Not found" }, 404);
@@ -205,7 +229,7 @@ async function routeRequest(request, env, ctx) {
 
   const dashboardPageApiMatch = pathname.match(/^\/api\/dashboard\/pages\/([0-9a-f]{12})$/);
   if (request.method === "GET" && dashboardPageApiMatch) {
-    const auth = await requireAuth(request, env);
+    const auth = await requireAuth(request, env, { json: true });
     if (auth.response) return auth.response;
     const detail = await getDashboardPageDetail(env, dashboardPageApiMatch[1], env.BASE_URL);
     return detail ? json(detail) : json({ error: "Not found" }, 404);
@@ -430,7 +454,7 @@ async function uploadPage(request, env, ctx) {
   if (documentRecord?.slug) notifyChange(env, ctx, "document_updated", documentRecord.slug);
   else notifyChange(env, ctx, "page_updated", id);
   const viewUrl = isPrivate
-    ? `${String(env.BASE_URL || "").replace(/\/+$/, "")}/v/${await createViewToken(id, env)}/`
+    ? (await createRecordedViewLink(env, id, "publish", 7)).url
     : null;
   const response = buildUploadResponse({ id, baseUrl: env.BASE_URL, documentRecord, review, isPrivate, viewUrl });
   if (documentRecord?.slug) {
@@ -556,6 +580,11 @@ async function serveViewRoute(request, env) {
   if (!view) return withPrivateViewHeaders(notFound());
   if (view.expired) {
     return withPrivateViewHeaders(html("<h1>열람 링크가 만료되었습니다</h1><p>새 열람 링크로 다시 여십시오.</p>", 410));
+  }
+  if (view.lid !== undefined) {
+    const record = await viewLinkRecord(env, view.lid);
+    if (!record || record.rev_id !== view.rev) return withPrivateViewHeaders(notFound());
+    if (record.revoked_at) return withPrivateViewHeaders(html("<h1>열람 링크가 폐기되었습니다</h1><p>새 열람 링크로 다시 여십시오.</p>", 410));
   }
   if (assetPath === undefined) return withPrivateViewHeaders(redirect(`/v/${token}/${url.search}`));
   return withPrivateViewHeaders(await sendPageAsset(request, env, view.rev, assetPath, true));

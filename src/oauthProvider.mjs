@@ -244,5 +244,5 @@ export async function createViewToken(revId, env) {
 export async function verifyViewToken(token, env) {
   const result = await verifyToken(token, env.SESSION_SECRET);
   if (!result || result.payload.typ !== "pages.view" || !/^[0-9a-f]{12}$/.test(result.payload.rev || "")) return null;
-  return { rev: result.payload.rev, expired: result.expired };
+  return { rev: result.payload.rev, expired: result.expired, lid: result.payload.lid };
 }

@@ -198,6 +198,11 @@ const DASHBOARD_CATEGORY_STYLES = `
 .meta[data-standalone-category] .category-select { max-width: 320px; font-size: inherit; }
 .meta[data-standalone-category] .category-retry { display: flex; width: max-content; margin-top: 4px; }
 .field-row .category-error { padding: 4px 0; }
+.view-link-error { padding: 0; }
+[data-view-links] .status-pill { color: var(--text); }
+[data-view-links] .revision-meta { white-space: normal; color: var(--text); }
+.view-link-date { white-space: nowrap; }
+.view-link-controls .category-select { width: auto; }
 
 `;
 module.exports = { DASHBOARD_CATEGORY_STYLES };

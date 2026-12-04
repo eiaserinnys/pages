@@ -1,5 +1,6 @@
 import dashboardData from './dashboardData.js';
 import { createViewToken } from './oauthProvider.mjs';
+import { listViewLinks } from './viewLinks.mjs';
 
 const { extractUnfurl } = dashboardData;
 
@@ -188,6 +189,7 @@ export async function getDashboardDocumentDetail(env, slug, baseUrl) {
     url,
     viewUrl,
     revisions,
+    viewLinks: await listViewLinks(env, documentRow.doc_id),
     unfurl: extractUnfurl(preview, { url, fallbackTitle: documentRow.title }),
   };
 }
@@ -239,7 +241,7 @@ export async function setDashboardDocumentVisibility(env, slug, privateValue) {
 export async function getDashboardPageDetail(env, pageId, baseUrl) {
   if (!PAGE_ID_RE.test(pageId)) return null;
   const row = await env.PAGES_DB.prepare(`
-    SELECT d.title, d.created_at, d.updated_at, r.created_at AS revision_created_at
+    SELECT d.doc_id, d.title, d.created_at, d.updated_at, r.created_at AS revision_created_at
     FROM revisions r
     JOIN documents d ON d.doc_id = r.doc_id
     WHERE r.rev_id = ?
@@ -263,6 +265,7 @@ export async function getDashboardPageDetail(env, pageId, baseUrl) {
     reviewable: meta?.reviewable === true,
     url,
     viewUrl,
+    viewLinks: await listViewLinks(env, row.doc_id),
     unfurl: extractUnfurl(preview, { url, fallbackTitle: title }),
   };
 }
@@ -286,6 +289,7 @@ export async function deleteDashboardPageData(env, pageId) {
   `).bind(pageId).all();
   const assetKeys = (results || []).map((row) => row.bytes_key).filter(Boolean);
   await env.PAGES_DB.batch([
+    env.PAGES_DB.prepare('DELETE FROM view_links WHERE rev_id = ?').bind(pageId),
     env.PAGES_DB.prepare('DELETE FROM comments WHERE rev_id = ?').bind(pageId),
     env.PAGES_DB.prepare('DELETE FROM webhook_secrets WHERE rev_id = ?').bind(pageId),
     env.PAGES_DB.prepare('DELETE FROM revision_assets WHERE rev_id = ?').bind(pageId),

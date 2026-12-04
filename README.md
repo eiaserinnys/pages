@@ -349,7 +349,7 @@ The upload endpoint accepts a JSON body only; it does not accept `multipart/form
 }
 ```
 
-When the resolved visibility is private, the response also includes `viewUrl`: a signed `/v/:token/` link bound to the uploaded revision. It opens the page and its relative assets without a session cookie for seven days. Anyone with the link can use it until it expires. Public upload responses do not include `viewUrl`.
+When the resolved visibility is private, the response also includes `viewUrl`: a signed `/v/:token/` link bound to the uploaded revision. It opens the page and its relative assets without a session cookie for seven days. Anyone with the link can use it until it expires or is revoked in the dashboard. The link is recorded and appears in the item details. Public upload responses do not include `viewUrl`.
 
 If `doc` is present, the same response adds the document fields:
 
@@ -436,7 +436,7 @@ Serves that fixed revision's HTML. Revision URLs do not move when newer revision
 
 The Worker exposes OAuth metadata at `/.well-known/oauth-authorization-server`, dynamic client registration at `POST /auth/oauth/register`, authorization code with PKCE S256 at `GET /auth/oauth/authorize`, and token exchange or refresh at `POST /auth/oauth/token`. Register loopback HTTP redirect URIs. Google sign-in and `ALLOWED_EMAILS` authorize access. Access tokens expire after one hour; refresh tokens expire after 30 days.
 
-OAuth Bearer access is accepted by `GET /api/dashboard/documents`, `GET /api/dashboard/pages`, their detail routes, document visibility at `PATCH /api/dashboard/documents/:slug/visibility`, page visibility at `PATCH /api/pages/:id/visibility`, and `DELETE /api/pages/:id`. The upload endpoint continues to use `PAGES_API_TOKEN`. Authenticated list and detail responses include `url` and `viewUrl`; public items use the public URL for both, while private items receive a signed seven-day `/v/:token/` link that opens the page and its relative assets without a session cookie.
+OAuth Bearer access is accepted by `GET /api/dashboard/documents`, `GET /api/dashboard/pages`, their detail routes, document visibility at `PATCH /api/dashboard/documents/:slug/visibility`, page visibility at `PATCH /api/pages/:id/visibility`, and `DELETE /api/pages/:id`. The upload endpoint continues to use `PAGES_API_TOKEN`. Authenticated list and detail responses include `url` and `viewUrl`; public items use the public URL for both, while private items receive an unrecorded signed seven-day `/v/:token/` link. These automatic links are not listed or individually revocable. Dashboard detail responses also include up to 50 recorded `viewLinks`. For a private document or one-off page, the dashboard issues a link for 1, 7, or 30 days and shows its expiry, revision, and status; active links can be copied or revoked. Private uploads record their seven-day links in the same list. Revoking a link prevents access to the page and its assets but does not revoke previously issued comment capabilities.
 
 ```
 GET /p/:pageId/:path

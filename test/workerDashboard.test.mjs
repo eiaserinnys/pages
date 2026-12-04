@@ -141,8 +141,7 @@ test('Worker routes protect and render the modern dashboard and detail APIs', as
     env,
     { waitUntil() {} },
   );
-  assert.equal(unauthenticated.status, 302);
-  assert.equal(unauthenticated.headers.get('location'), '/auth/google?returnTo=%2Fapi%2Fdashboard%2Fdocuments%2Falpha-doc');
+  assert.equal(unauthenticated.status, 401);
 
   const unauthenticatedVisibility = await worker.fetch(
     new Request('https://pages.example.test/api/dashboard/documents/alpha-doc/visibility', {
