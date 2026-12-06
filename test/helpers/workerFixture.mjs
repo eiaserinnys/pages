@@ -74,6 +74,9 @@ function createBucket(database = createDatabase()) {
       this.reads.push({ key, options });
       return files.get(key, options);
     },
+    async head(key) {
+      return files.head(key);
+    },
     async delete(keys) {
       this.deletes.push(...(Array.isArray(keys) ? keys : [keys]));
       return files.delete(keys);

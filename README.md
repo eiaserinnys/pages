@@ -13,7 +13,7 @@ A lightweight HTML page hosting service. It runs as a Cloudflare Worker, or on o
 - **Private pages** — a page is public unless it is uploaded with `private: true`; re-publishing into an existing document follows that document's latest revision visibility, and the dashboard can flip visibility at any time
 - **Google OAuth dashboard** — only allowlisted Google accounts can access `/` and manage pages
 - **Bearer token auth** — API writes require `Authorization: Bearer <token>`
-- **Bundle limits** — uploads are capped at 200 files and 50 MB per bundle; request bodies are capped at 75 MB
+- **Bundle limits** — uploads are capped at 200 files and 50 MB per bundle; request bodies are capped at 75 MB; large bundles go up file by file with `PUT /api/uploads/…` and are published by a small `POST /api/pages`
 
 ## Install
 
@@ -421,7 +421,39 @@ For multifile bundles, send `files` instead of `html`. Each file is base64 encod
 }
 ```
 
-Each file needs `path` and base64 `content`; `encoding`, when present, must be `base64`, and `contentType` falls back to inference from the file extension. The `entrypoint` must exist in the bundle. Bundle paths reject traversal and ambiguous platform paths: `..`, absolute paths, backslashes, NULL bytes, empty segments, and Windows reserved names such as `CON` and `NUL`. Server limits are 200 files and 50 MB total bytes per bundle; the request body limit is 75 MB.
+Each file needs `path` and base64 `content` (or `uploaded: true`, see below); `encoding`, when present, must be `base64`, and `contentType` falls back to inference from the file extension. The `entrypoint` must exist in the bundle. Bundle paths reject traversal and ambiguous platform paths: `..`, absolute paths, backslashes, NULL bytes, empty segments, and Windows reserved names such as `CON` and `NUL`. Server limits are 200 files and 50 MB total bytes per bundle; the request body limit is 75 MB.
+
+#### Large bundles: upload files one by one
+
+A single JSON body holding the whole bundle base64-encoded can exceed what the Worker can hold in memory (Cloudflare error 1102). For large bundles, send each file as a raw streamed body first, then publish with a small `POST /api/pages` that names the uploaded files:
+
+```
+PUT /api/uploads/<uploadId>/<path>
+Authorization: Bearer <PAGES_API_TOKEN>
+Content-Length: <bytes>
+
+<raw file bytes>
+```
+
+`<uploadId>` is a client-chosen id of 8-64 characters (`A-Z`, `a-z`, `0-9`, `_`, `-`) shared by every file of one bundle. `<path>` follows the bundle path rules above (percent-encode each segment). `Content-Length` is required (`411` otherwise) and a single file above 50 MB is rejected with `413`. The response is `201` with `{"path": "<normalized path>", "size": <bytes>}`.
+
+Then publish with `uploadId` and `uploaded` entries (no `content`):
+
+```
+POST /api/pages
+{
+  "doc": "my-report", "category": "Reports", "entrypoint": "index.html",
+  "uploadId": "<uploadId>",
+  "files": [
+    { "path": "index.html", "content": "<base64>", "encoding": "base64" },
+    { "path": "assets/video.mp4", "contentType": "video/mp4", "uploaded": true }
+  ]
+}
+```
+
+The entrypoint must be sent inline; every `uploaded` file must already exist under that `uploadId` (otherwise `400` naming the path). The 200-file and 50 MB limits count uploaded files too. Inline files still work exactly as before.
+
+The revision number is assigned only after every file is stored, so an upload that fails while storing files, or that references a file that was never uploaded, does not consume a revision number. Files uploaded under an `uploadId` that is never published are not cleaned up automatically.
 
 ### Document revisions
 
@@ -571,6 +603,7 @@ Private pages and documents require a Google OAuth session or OAuth Bearer token
 | `GET`    | `/auth/logout`                                   | none                                 | Clear the session                              |
 | `GET`    | `/auth/error`                                    | none                                 | Forbidden sign-in result                       |
 | `POST`   | `/api/pages`                                     | Bearer `PAGES_API_TOKEN`             | Upload a page                                  |
+| `PUT`    | `/api/uploads/:uploadId/:path`                   | Bearer `PAGES_API_TOKEN`             | Upload one bundle file as a raw stream         |
 | `GET`    | `/v/:token`                                      | signed view token                    | Redirect to `/v/:token/`                       |
 | `GET`    | `/v/:token/:path`                                | signed view token                    | Serve a private page without a session cookie  |
 | `GET`    | `/p/:pageId`                                     | public / private auth                | Redirect to `/p/:pageId/`                      |

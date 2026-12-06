@@ -46,6 +46,8 @@ const MAX_BUNDLE_BYTES = 50 * 1024 * 1024;
 const MAX_REQUEST_BYTES = 75 * 1024 * 1024;
 const MAX_PATH_LENGTH = 512;
 const MAX_PATH_SEGMENT_LENGTH = 128;
+const UPLOAD_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
+const UPLOAD_PATH_PREFIX = "/api/uploads/";
 const INDEX_ENTRYPOINT = "index.html";
 const ANNOTATION_TOKEN_TTL_SECONDS = 14 * 24 * 60 * 60;
 const ANNOTATION_TOKEN_HEADER = "X-Pages-Annotation-Token";
@@ -150,6 +152,9 @@ async function routeRequest(request, env, ctx) {
   }
 
   if (request.method === "POST" && pathname === "/api/pages") return uploadPage(request, env, ctx);
+  if (request.method === "PUT" && pathname.startsWith(UPLOAD_PATH_PREFIX)) {
+    return putUploadedFile(request, env, pathname.slice(UPLOAD_PATH_PREFIX.length));
+  }
 
   if (request.method === "GET" && pathname.startsWith("/v/")) return serveViewRoute(request, env);
 
@@ -308,6 +313,34 @@ export function assertRequiredEnv(env) {
   }
 }
 
+function uploadedFileKey(uploadId, assetPath) {
+  return `uploads/${uploadId}/${assetPath}`;
+}
+
+async function putUploadedFile(request, env, uploadRelativePath) {
+  if (!hasBearerToken(request, env.PAGES_API_TOKEN)) return json({ error: "Unauthorized" }, 401);
+  const separator = uploadRelativePath.indexOf("/");
+  const uploadId = separator === -1 ? uploadRelativePath : uploadRelativePath.slice(0, separator);
+  if (!UPLOAD_ID_PATTERN.test(uploadId)) return json({ error: "uploadId must be 8-64 characters of A-Z, a-z, 0-9, _ or -" }, 400);
+
+  let assetPath;
+  try {
+    const segments = (separator === -1 ? "" : uploadRelativePath.slice(separator + 1)).split("/").map(safeDecodeURIComponent);
+    if (segments.includes(null)) throw httpError("bundle path is not valid percent-encoding");
+    assetPath = normalizeBundlePath(segments.join("/"));
+  } catch (err) {
+    return json({ error: err.message }, 400);
+  }
+
+  const lengthHeader = request.headers.get("content-length");
+  if (lengthHeader === null || !/^\d+$/.test(lengthHeader)) return json({ error: "content-length header is required" }, 411);
+  const size = Number(lengthHeader);
+  if (size > MAX_BUNDLE_BYTES) return json({ error: `file exceeds ${MAX_BUNDLE_BYTES} byte limit` }, 413);
+
+  await env.PAGES_BUCKET.put(uploadedFileKey(uploadId, assetPath), request.body ?? new Uint8Array(0));
+  return json({ path: assetPath, size }, 201);
+}
+
 async function uploadPage(request, env, ctx) {
   if (!hasBearerToken(request, env.PAGES_API_TOKEN)) return json({ error: "Unauthorized" }, 401);
   if (Number(request.headers.get("content-length") || 0) > MAX_REQUEST_BYTES) {
@@ -326,7 +359,7 @@ async function uploadPage(request, env, ctx) {
 
   let bundle;
   try {
-    bundle = normalizeUploadBundle(body);
+    bundle = await normalizeUploadBundle(env, body);
   } catch (err) {
     return json({ error: err.message }, err.statusCode || 400);
   }
@@ -404,6 +437,8 @@ async function uploadPage(request, env, ctx) {
   }
 
   let documentRecord;
+  let manifest;
+  let docId;
   let isPrivate = body.private === true;
   try {
     if (body.doc && typeof body.private !== "boolean") {
@@ -411,8 +446,20 @@ async function uploadPage(request, env, ctx) {
       const latestMeta = previousDocument?.latestRevision ? await readMeta(env, previousDocument.latestRevision) : null;
       isPrivate = latestMeta?.private === true;
     }
+    docId = body.doc
+      ? (await selectDocumentBySlug(env, normalizeSlug(body.doc)))?.docId ?? newDocId()
+      : anonymousDocId(id);
+    const builtManifest = buildManifest({
+      revId: id,
+      docId,
+      entrypoint: bundle.entrypoint,
+      files: bundle.files,
+      createdAt,
+    });
+    await writeBundleBytes(env, builtManifest);
     documentRecord = body.doc ? await appendRevision(env, {
       slug: body.doc,
+      docId,
       categoryId: uploadCategory?.id,
       revId: id,
       title,
@@ -424,27 +471,12 @@ async function uploadPage(request, env, ctx) {
       owner,
       createdAt,
     });
-  } catch (err) {
-    return json({ error: err.message }, 400);
-  }
-
-  const revisionDocument = await getRevisionDocument(env, id);
-  if (!revisionDocument) return json({ error: "Failed to create revision metadata" }, 500);
-
-  let manifest;
-  try {
-    manifest = await replaceBundle(env, {
-      revId: id,
-      docId: revisionDocument.docId,
-      entrypoint: bundle.entrypoint,
-      files: bundle.files,
-      createdAt,
-    });
+    manifest = await recordBundle(env, builtManifest);
   } catch (err) {
     return json({ error: err.message }, err.statusCode || 400);
   }
 
-  if (docStateConfig) await registerDocState(env, revisionDocument.docId, docStateConfig, createdAt);
+  if (docStateConfig) await registerDocState(env, docId, docStateConfig, createdAt);
 
   const meta = buildPageMeta({
     id,
@@ -977,7 +1009,7 @@ async function appendRevision(env, input) {
   let doc = await selectDocumentBySlug(env, slug);
   if (!doc) {
     doc = {
-      docId: newDocId(),
+      docId: input.docId,
       slug,
       title: titleValue(input.title),
       owner: ownerValue(input.owner),
@@ -1085,43 +1117,6 @@ async function documentSnapshot(env, doc) {
   };
 }
 
-async function getRevisionDocument(env, revId) {
-  const row = await env.PAGES_DB.prepare(`
-    SELECT
-      d.doc_id,
-      d.slug,
-      d.title,
-      d.owner,
-      d.latest_revision,
-      d.created_at AS doc_created_at,
-      d.updated_at,
-      r.rev_id,
-      r.rev_number,
-      r.status,
-      r.created_at AS rev_created_at
-    FROM revisions r
-    JOIN documents d ON d.doc_id = r.doc_id
-    WHERE r.rev_id = ?
-  `).bind(revId).first();
-  if (!row) return null;
-  return {
-    docId: row.doc_id,
-    slug: row.slug,
-    title: row.title,
-    owner: row.owner,
-    latestRevision: row.latest_revision,
-    createdAt: row.doc_created_at,
-    updatedAt: row.updated_at,
-    revision: {
-      revId: row.rev_id,
-      docId: row.doc_id,
-      revNumber: row.rev_number,
-      status: row.status,
-      createdAt: row.rev_created_at,
-    },
-  };
-}
-
 async function getRevisionBySlugNumber(env, slug, revNumber) {
   const row = await env.PAGES_DB.prepare(`
     SELECT r.rev_id, r.doc_id, r.rev_number, r.status, r.created_at
@@ -1175,13 +1170,17 @@ function formatDocumentResponse(documentRecord, baseUrl) {
   };
 }
 
-async function replaceBundle(env, { revId, docId, entrypoint, files, createdAt }) {
-  const manifest = buildManifest({ revId, docId, entrypoint, files, createdAt });
+async function writeBundleBytes(env, manifest) {
   for (const file of manifest.files) {
+    if (!file.bytes) continue;
     await env.PAGES_BUCKET.put(file.bytesKey, file.bytes, {
       httpMetadata: { contentType: file.contentType },
     });
   }
+}
+
+async function recordBundle(env, manifest) {
+  const revId = manifest.revId;
   await env.PAGES_DB.prepare("DELETE FROM revision_assets WHERE rev_id = ?").bind(revId).run();
   await env.PAGES_DB.prepare("DELETE FROM revision_bundles WHERE rev_id = ?").bind(revId).run();
   await env.PAGES_DB.prepare(`
@@ -1218,7 +1217,7 @@ function buildManifest({ revId, docId, entrypoint, files, createdAt }) {
     entrypoint,
     files: files.map((file) => ({
       ...file,
-      bytesKey: `bundles/${safeDocId}/${safeRevId}/${file.path}`,
+      bytesKey: file.bytesKey ?? `bundles/${safeDocId}/${safeRevId}/${file.path}`,
     })),
     totalSizeBytes: files.reduce((total, file) => total + file.sizeBytes, 0),
     createdAt: createdAt || new Date().toISOString(),
@@ -1251,11 +1250,11 @@ function formatAssetRow(row) {
   };
 }
 
-function normalizeUploadBundle({ html: htmlBody, files, entrypoint }) {
+async function normalizeUploadBundle(env, { html: htmlBody, files, entrypoint, uploadId }) {
   if (files !== undefined && htmlBody !== undefined) throw httpError("provide either html or files, not both");
-  if (files !== undefined) return normalizeFilesBundle({ files, entrypoint });
+  if (files !== undefined) return normalizeFilesBundle(env, { files, entrypoint, uploadId });
   if (!htmlBody || typeof htmlBody !== "string") throw httpError("html field is required");
-  return normalizeFilesBundle({
+  return normalizeFilesBundle(env, {
     entrypoint: INDEX_ENTRYPOINT,
     files: [{
       path: INDEX_ENTRYPOINT,
@@ -1266,29 +1265,41 @@ function normalizeUploadBundle({ html: htmlBody, files, entrypoint }) {
   });
 }
 
-function normalizeFilesBundle({ files, entrypoint }) {
+async function normalizeFilesBundle(env, { files, entrypoint, uploadId }) {
   if (!Array.isArray(files) || files.length === 0) throw httpError("files must be a non-empty array");
   if (files.length > MAX_BUNDLE_FILES) throw httpError(`bundle exceeds ${MAX_BUNDLE_FILES} file limit`, 413);
   const normalizedEntrypoint = normalizeBundlePath(entrypoint || INDEX_ENTRYPOINT);
   const seen = new Set();
   let totalSizeBytes = 0;
-  const normalizedFiles = files.map((file, index) => {
+  const normalizedFiles = [];
+  for (const [index, file] of files.entries()) {
     if (!file || typeof file !== "object" || Array.isArray(file)) throw httpError(`files[${index}] must be an object`);
     const assetPath = normalizeBundlePath(file.path);
     if (seen.has(assetPath)) throw httpError(`duplicate bundle path: ${assetPath}`);
     seen.add(assetPath);
-    const bytes = decodeFileContent(file, index);
-    totalSizeBytes += bytes.byteLength;
+    const contentType = normalizeContentType(file.contentType, assetPath);
+    let stored;
+    if (file.uploaded === true) {
+      stored = await findUploadedFile(env, uploadId, assetPath, normalizedEntrypoint);
+    } else {
+      const bytes = decodeFileContent(file, index);
+      stored = { bytes, sizeBytes: bytes.byteLength };
+    }
+    totalSizeBytes += stored.sizeBytes;
     if (totalSizeBytes > MAX_BUNDLE_BYTES) throw httpError(`bundle exceeds ${MAX_BUNDLE_BYTES} byte limit`, 413);
-    return {
-      path: assetPath,
-      bytes,
-      contentType: normalizeContentType(file.contentType, assetPath),
-      sizeBytes: bytes.byteLength,
-    };
-  });
+    normalizedFiles.push({ path: assetPath, ...stored, contentType });
+  }
   if (!seen.has(normalizedEntrypoint)) throw httpError(`entrypoint not found in bundle: ${normalizedEntrypoint}`);
   return { entrypoint: normalizedEntrypoint, files: normalizedFiles, totalSizeBytes };
+}
+
+async function findUploadedFile(env, uploadId, assetPath, entrypoint) {
+  if (typeof uploadId !== "string" || !UPLOAD_ID_PATTERN.test(uploadId)) throw httpError("uploadId is required for uploaded files");
+  if (assetPath === entrypoint) throw httpError(`entrypoint must be sent inline, not uploaded: ${assetPath}`);
+  const bytesKey = uploadedFileKey(uploadId, assetPath);
+  const head = await env.PAGES_BUCKET.head(bytesKey);
+  if (!head) throw httpError(`uploaded file not found: ${assetPath}`);
+  return { bytesKey, sizeBytes: head.size };
 }
 
 function decodeFileContent(file, index) {

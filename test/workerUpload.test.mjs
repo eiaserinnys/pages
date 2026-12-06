@@ -31,7 +31,7 @@ function fixture(t) {
     headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  return { bucket, call, upload };
+  return { bucket, env, call, upload };
 }
 
 async function readRevisionMeta(bucket, id) {
@@ -135,4 +135,93 @@ test('a new document uploaded without private stays public', { timeout: 60_000 }
 
   const visible = await call('/d/fresh-doc/');
   assert.equal(visible.status, 200);
+});
+
+const UPLOAD_ID = 'upload-card2262';
+
+function putFile(call, path, bytes, headers = { Authorization: 'Bearer token' }) {
+  return call(`/api/uploads/${UPLOAD_ID}/${path}`, {
+    method: 'PUT',
+    headers: { ...headers, 'content-length': String(bytes.byteLength) },
+    body: bytes,
+  });
+}
+
+test('files uploaded one by one with PUT are published by a small POST and served byte for byte', { timeout: 60_000 }, async (t) => {
+  const { call, upload } = fixture(t);
+  const binary = Uint8Array.from({ length: 256 }, (_, index) => index);
+  const nested = new TextEncoder().encode('{"ok":true}');
+
+  const putBinary = await putFile(call, 'assets/blob.bin', binary);
+  assert.equal(putBinary.status, 201);
+  assert.deepEqual(await putBinary.json(), { path: 'assets/blob.bin', size: 256 });
+  assert.equal((await putFile(call, 'data/info.json', nested)).status, 201);
+
+  const response = await upload({
+    doc: 'streamed-doc',
+    category: 'Reports',
+    entrypoint: 'index.html',
+    uploadId: UPLOAD_ID,
+    files: [
+      ...bundleFiles,
+      { path: 'assets/blob.bin', contentType: 'application/octet-stream', uploaded: true },
+      { path: 'data/info.json', contentType: 'application/json', uploaded: true },
+    ],
+  });
+  assert.equal(response.status, 201);
+  const body = await response.json();
+  assert.equal(body.revNumber, 1);
+
+  const blob = await call(`/d/streamed-doc/r/1/assets/blob.bin`);
+  assert.equal(blob.status, 200);
+  assert.deepEqual(new Uint8Array(await blob.arrayBuffer()), binary);
+  const data = await call(`/d/streamed-doc/r/1/${'data/info.json'}`);
+  assert.equal(data.status, 200);
+  assert.equal(await data.text(), '{"ok":true}');
+});
+
+test('an uploaded entry that was never put is rejected and does not consume a revision number', { timeout: 60_000 }, async (t) => {
+  const { upload } = fixture(t);
+  const doc = 'unfinished-doc';
+
+  const missing = await upload({
+    doc, category: 'Reports', entrypoint: 'index.html', uploadId: UPLOAD_ID,
+    files: [...bundleFiles, { path: 'never/put.bin', uploaded: true }],
+  });
+  assert.equal(missing.status, 400);
+  assert.match((await missing.json()).error, /never\/put\.bin/);
+
+  const ok = await upload({ doc, category: 'Reports', entrypoint: 'index.html', files: bundleFiles });
+  assert.equal(ok.status, 201);
+  assert.equal((await ok.json()).revNumber, 1);
+});
+
+test('a failed R2 write does not consume a revision number', { timeout: 60_000 }, async (t) => {
+  const { bucket, env, upload } = fixture(t);
+  const doc = 'flaky-doc';
+  env.PAGES_BUCKET = {
+    get: (...args) => bucket.get(...args),
+    head: (...args) => bucket.head(...args),
+    delete: (...args) => bucket.delete(...args),
+    put: (key, ...rest) => {
+      if (key.startsWith('bundles/')) throw new Error('simulated R2 failure');
+      return bucket.put(key, ...rest);
+    },
+  };
+  const failed = await upload({ doc, category: 'Reports', entrypoint: 'index.html', files: bundleFiles });
+  assert.ok(failed.status >= 400);
+
+  env.PAGES_BUCKET = bucket;
+  const ok = await upload({ doc, category: 'Reports', entrypoint: 'index.html', files: bundleFiles });
+  assert.equal(ok.status, 201);
+  assert.equal((await ok.json()).revNumber, 1);
+});
+
+test('PUT upload requires the bearer token and a safe path', { timeout: 60_000 }, async (t) => {
+  const { call } = fixture(t);
+  const bytes = new TextEncoder().encode('x');
+
+  assert.equal((await putFile(call, 'a.txt', bytes, {})).status, 401);
+  assert.equal((await putFile(call, '..%2Fb.txt', bytes)).status, 400);
+  assert.equal((await putFile(call, 'a%2F..%2Fb.txt', bytes)).status, 400);
 });
