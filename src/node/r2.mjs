@@ -1,4 +1,4 @@
-// R2-shaped object store in one SQLite table next to the D1 tables: get (with range), put (keeps httpMetadata.contentType), delete (key or array).
+// R2-shaped object store in one SQLite table next to the D1 tables: get (with range), head, put (string, bytes or ReadableStream; keeps httpMetadata.contentType), delete (key or array).
 export function createSqliteBucket(database) {
   database.exec(`
     CREATE TABLE IF NOT EXISTS node_bucket_objects (
@@ -17,6 +17,7 @@ export function createSqliteBucket(database) {
     ON CONFLICT(key) DO UPDATE SET body = excluded.body, content_type = excluded.content_type,
       size = excluded.size, uploaded_at = excluded.uploaded_at
   `);
+  const selectSize = database.prepare('SELECT content_type, size FROM node_bucket_objects WHERE key = ?');
   const remove = database.prepare('DELETE FROM node_bucket_objects WHERE key = ?');
 
   function read(key, range) {
@@ -59,8 +60,14 @@ export function createSqliteBucket(database) {
       };
     },
 
+    async head(key) {
+      const row = selectSize.get(key);
+      if (!row) return null;
+      return { key, size: row.size, httpMetadata: { contentType: row.content_type ?? undefined } };
+    },
+
     async put(key, value, options) {
-      putSync(key, value, options);
+      putSync(key, value instanceof ReadableStream ? new Uint8Array(await new Response(value).arrayBuffer()) : value, options);
     },
 
     // Synchronous put for test seeding.
