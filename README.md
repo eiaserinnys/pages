@@ -483,7 +483,7 @@ GET /d/:slug/:path
 GET /d/:slug/r/:revNumber/:path
 ```
 
-Serve bundle assets from the immutable page, the latest document revision, or a fixed revision. Unknown manifest paths return `404`; content type comes from the stored manifest or extension inference.
+Serve bundle assets from the immutable page, the latest document revision, or a fixed revision. Unknown manifest paths return `404`; content type comes from the stored manifest or extension inference. Single `Range: bytes=…` requests get `206 Partial Content` with `Content-Range`, so browsers can seek inside video and audio files; unsatisfiable ranges get `416` with `Content-Range: bytes */<size>`. Responses whose body is not the stored file verbatim (review-window HTML and legacy single-HTML pages) are served whole.
 
 ```
 GET /api/documents/:slug
