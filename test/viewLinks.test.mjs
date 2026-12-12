@@ -92,3 +92,21 @@ test('publishing, old tokens, expiry and revisions', { timeout: 60_000 }, async 
   assert.equal(old.latest, false);
   assert.equal(old.status, 'expired');
 });
+
+test('private bundle assets refuse anonymous ranges and serve ranged view links', { timeout: 60_000 }, async (t) => {
+  const f = await fixture(t);
+  const uploaded = await f.upload({ private: true });
+  const pageAsset = `/p/${uploaded.id}/asset.txt`;
+  const refused = await f.call(pageAsset, { headers: { Range: 'bytes=0-1' } });
+  assert.equal(refused.status, (await f.call(pageAsset)).status);
+  assert.notEqual(refused.status, 206);
+  const response = await f.call(new URL(uploaded.viewUrl).pathname + 'asset.txt', { headers: { Range: 'bytes=0-1' } });
+  assert.equal(response.status, 206);
+  assert.equal(response.headers.get('content-range'), 'bytes 0-1/5');
+  assert.equal(response.headers.get('content-length'), '2');
+  assert.equal(response.headers.get('accept-ranges'), 'bytes');
+  assert.equal(response.headers.get('cache-control'), 'private, no-store');
+  assert.equal(response.headers.get('x-robots-tag'), 'noindex');
+  assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal(await response.text(), 'as');
+});

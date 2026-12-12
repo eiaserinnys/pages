@@ -109,7 +109,7 @@ export default {
     const headOnly = request.method === "HEAD";
     try {
       assertRequiredEnv(env);
-      const routedRequest = headOnly ? new Request(request, { method: "GET" }) : request;
+      const routedRequest = headOnly ? new Request(request, { method: "GET", headers: withoutRange(request.headers) }) : request;
       const response = await routeRequest(routedRequest, env, ctx);
       return headOnly ? withoutBody(response) : response;
     } catch (err) {
@@ -127,6 +127,12 @@ function withoutBody(response) {
     statusText: response.statusText,
     headers: response.headers,
   });
+}
+
+function withoutRange(headers) {
+  const copy = new Headers(headers);
+  copy.delete("range");
+  return copy;
 }
 
 async function routeRequest(request, env, ctx) {
@@ -670,7 +676,6 @@ async function maybeServeDocumentRoute(request, env) {
 }
 
 async function sendPageAsset(request, env, pageId, assetPath = "", skipPrivateAuth = false) {
-  // The asset lookup runs beside the meta read; its result is only used after the meta and privacy checks.
   const [meta, assetResult] = await Promise.all([
     readMeta(env, pageId),
     getAsset(env, pageId, assetPath).then((asset) => ({ asset }), () => ({ failed: true })),
@@ -690,14 +695,28 @@ async function sendPageAsset(request, env, pageId, assetPath = "", skipPrivateAu
     return reviewPageResponse(object, "text/html; charset=utf-8", meta, env);
   }
 
-  const object = await env.PAGES_BUCKET.get(asset.bytesKey);
+  if (injectsReviewWindow(meta, asset.contentType, asset.path)) {
+    const object = await env.PAGES_BUCKET.get(asset.bytesKey);
+    if (!object) return notFound();
+    return reviewPageResponse(object, asset.contentType, meta, env, asset.path, asset.isEntrypoint);
+  }
+
+  const range = request.method === "GET" && !request.headers.has("if-range")
+    ? parseByteRange(request.headers.get("range"), asset.sizeBytes)
+    : null;
+  if (range?.unsatisfiable) return rangeNotSatisfiable(asset.sizeBytes);
+  const object = await env.PAGES_BUCKET.get(asset.bytesKey, range ? { range: { offset: range.offset, length: range.length } } : undefined);
   if (!object) return notFound();
-  return reviewPageResponse(object, asset.contentType, meta, env, asset.path, asset.isEntrypoint);
+  return objectResponse(object, asset.contentType, { range, acceptRanges: true });
+}
+
+function injectsReviewWindow(meta, contentType, assetPath) {
+  return Boolean(meta.reviewable) && /^text\/html(?:;|$)/i.test(contentType)
+    && !(Array.isArray(meta.reviewPaths) && !meta.reviewPaths.includes(assetPath));
 }
 
 async function reviewPageResponse(object, contentType, meta, env, assetPath = "index.html", isEntrypoint = true) {
-  if (!meta.reviewable || !/^text\/html(?:;|$)/i.test(contentType)
-    || (Array.isArray(meta.reviewPaths) && !meta.reviewPaths.includes(assetPath))) {
+  if (!injectsReviewWindow(meta, contentType, assetPath)) {
     return objectResponse(object, contentType);
   }
   const issued = await issueAnnotationToken({ revId: meta.id, secret: env.SESSION_SECRET, ttlSeconds: ANNOTATION_TOKEN_TTL_SECONDS });
@@ -1668,12 +1687,47 @@ function pageHtmlKey(id) {
   return `pages/${id}.html`;
 }
 
-function objectResponse(object, fallbackType) {
+function objectResponse(object, fallbackType, { range = null, acceptRanges = false } = {}) {
   const headers = new Headers();
   headers.set("Content-Type", object.httpMetadata?.contentType || fallbackType);
-  if (object.size !== undefined) headers.set("Content-Length", String(object.size));
+  if (range) {
+    headers.set("Content-Length", String(range.length));
+    headers.set("Content-Range", `bytes ${range.offset}-${range.offset + range.length - 1}/${range.total}`);
+  } else if (object.size !== undefined) {
+    headers.set("Content-Length", String(object.size));
+  }
   headers.set("Cache-Control", "no-store");
-  return new Response(object.body, { headers });
+  if (acceptRanges) headers.set("Accept-Ranges", "bytes");
+  return new Response(object.body, { status: range ? 206 : 200, headers });
+}
+
+function parseByteRange(header, size) {
+  if (!header) return null;
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(header.trim());
+  if (!match || (!match[1] && !match[2])) return null;
+  const [, startText, endText] = match;
+  if (!startText) {
+    const suffixLength = Number(endText);
+    if (suffixLength === 0 || size === 0) return { unsatisfiable: true };
+    const offset = Math.max(size - suffixLength, 0);
+    return { offset, length: size - offset, total: size };
+  }
+  const start = Number(startText);
+  if (endText !== "" && Number(endText) < start) return null;
+  if (start >= size) return { unsatisfiable: true };
+  const end = endText === "" ? size - 1 : Math.min(Number(endText), size - 1);
+  return { offset: start, length: end - start + 1, total: size };
+}
+
+function rangeNotSatisfiable(size) {
+  return new Response(null, {
+    status: 416,
+    headers: {
+      "Accept-Ranges": "bytes",
+      "Content-Range": `bytes */${size}`,
+      "Cache-Control": "no-store",
+    },
+  });
 }
 
 function html(body, status = 200) {
